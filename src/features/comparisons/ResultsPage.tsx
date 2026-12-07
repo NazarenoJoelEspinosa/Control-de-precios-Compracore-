@@ -7,7 +7,7 @@ import { priceIssue } from "@/lib/pricePolicy";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import clsx from "clsx";
-import { comparisonSessionsRepo, priceChangesRepo, priceListItemsRepo, productsRepo, suppliersRepo } from "@/lib/db";
+import { comparisonSessionsRepo, priceChangesRepo, priceListItemsRepo, priceListsRepo, productsRepo, suppliersRepo } from "@/lib/db";
 import { MatchStateBadge, PriceDeltaBadge, ChangeStatusBadge } from "@/components/ui/StatusBadges";
 import PresentationConversionEditor from "@/components/PresentationConversionEditor";
 import { convertPresentationPrice } from "@/lib/presentationConversions";
@@ -20,6 +20,12 @@ import type { ComparisonSession, PriceListItem, Product } from "@/types/database
 const PRIMARY_VIEWS: { key: ResultView; label: string }[] = [
   { key: "review", label: "Por revisar" }, { key: "pending", label: "Listos para aprobar" },
   { key: "approved", label: "Aprobados" }, { key: "unchanged", label: "Sin cambios" }, { key: "all", label: "Lista completa" },
+];
+const REVIEW_FILTERS: { key: ReviewKind; label: string }[] = [
+  { key: "all", label: "Todo" },
+  { key: "identification", label: "Identificar" },
+  { key: "presentations", label: "Presentación" },
+  { key: "price", label: "Precio / moneda" },
 ];
 const EXTRA_FILTERS: { key: ExtraFilter; label: string }[] = [
   { key: "all", label: "Sin filtro adicional" }, { key: "safe", label: "Productos identificados" },
@@ -54,6 +60,8 @@ export default function ResultsPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
   const [session, setSession] = useState<ComparisonSession | null>(null);
+  const [comparisonInfo, setComparisonInfo] = useState({ supplierName: "", fileName: "" });
+  const [loadError, setLoadError] = useState("");
   const isClosed = session?.status === "closed";
   const [rows, setRows] = useState<ExportRow[]>([]);
   const [catalogGaps, setCatalogGaps] = useState<Product[]>([]);
@@ -74,7 +82,10 @@ export default function ResultsPage() {
   const initialViewSession = useRef("");
 
   useEffect(() => {
-    if (sessionId) load();
+    void load().catch(error => {
+      setLoadError(error instanceof Error ? error.message : "No se pudo cargar la comparación.");
+      setLoading(false);
+    });
   }, [sessionId]);
 
   useEffect(() => {
@@ -85,7 +96,10 @@ export default function ResultsPage() {
 
   async function load(background = false) {
     if (!sessionId) return;
-    if (!background) setLoading(true);
+    if (!background) {
+      setLoading(true);
+      setLoadError("");
+    }
     const sessionData = await comparisonSessionsRepo.get(sessionId);
     setSession(sessionData ?? null);
     if (!sessionData) {
@@ -93,8 +107,13 @@ export default function ResultsPage() {
       return;
     }
 
-    const items = await priceListItemsRepo.listByPriceList(sessionData.price_list_id);
-    const changes = await priceChangesRepo.listBySession(sessionId);
+    const [items, changes, supplier, priceList] = await Promise.all([
+      priceListItemsRepo.listByPriceList(sessionData.price_list_id),
+      priceChangesRepo.listBySession(sessionId),
+      suppliersRepo.get(sessionData.supplier_id),
+      priceListsRepo.get(sessionData.price_list_id),
+    ]);
+    setComparisonInfo({ supplierName: supplier?.name ?? "", fileName: priceList?.file_name ?? "" });
     const productIds = [...new Set(items.flatMap((i) => i.matched_presentations?.map(c => c.product_id) ?? [i.matched_product_id]).filter(Boolean))] as string[];
     const products = sessionData.status === "closed" && sessionData.catalog_snapshot ? sessionData.catalog_snapshot : await productsRepo.getMany(productIds);
 
@@ -167,17 +186,34 @@ export default function ResultsPage() {
   useEffect(() => { setVisibleCount(300); }, [view, reviewKind, filter, search, sort]);
   const visibleRows = filtered.slice(0, visibleCount);
 
-  // Igual que en la cola: "not_found" no cuenta como pendiente de revisión
-  // porque no hay nada que decidir ahí — el proveedor tiene un artículo que
-  // vos nunca cargaste a tu sistema. Esos se ven en la tarjeta/filtro "No
-  // encontrados", no acá.
-  const pendingReviewCount = new Set(rows.filter((r) => resultStatus(r) === "identification").map(r => r.item.id)).size;
-
   const identifiedOwnCount = new Set(rows.filter(r => r.item.match_state === "safe" && r.product?.active).map(r => r.product!.id)).size;
   const presentationReviewCount = new Set(rows.filter(r => resultStatus(r) === "presentations").map(r => r.item.id)).size;
 
+  const counts = useMemo(() => {
+    const primary = { all: rows.length, review: 0, pending: 0, approved: 0, unchanged: 0 };
+    const review = { all: 0, identification: 0, presentations: 0, price: 0 };
+    for (const row of rows) {
+      const status = resultStatus(row);
+      switch (status) {
+        case "identification":
+        case "presentations":
+        case "price":
+          review[status]++;
+          primary.review++;
+          review.all++;
+          break;
+        case "pending":
+        case "approved":
+        case "unchanged":
+          primary[status]++;
+          break;
+      }
+    }
+    return { primary, review };
+  }, [rows]);
+
   const pendingPrices = filtered.filter(r => resultStatus(r) === "pending");
-  const exportableCount = rows.filter(r => resultStatus(r) === "approved").length;
+  const exportableCount = counts.primary.approved;
   async function decide(row: ExportRow, status: "approved" | "rejected") {
     if (!row.change) return;
     setActionError(""); setDeciding(true);
@@ -198,8 +234,7 @@ export default function ResultsPage() {
     setExporting(kind); setActionError("");
     try {
       if (kind === "approved") {
-        const supplier = await suppliersRepo.get(session.supplier_id);
-        await exportCustomComparison(rows, `compracore-comparacion-${session.id.slice(0, 8)}.xlsx`, `CompraCore — ${supplier?.name ?? "Proveedor"} — ${new Date(session.created_at).toLocaleDateString("es-AR")}`);
+        await exportCustomComparison(rows, `compracore-comparacion-${session.id.slice(0, 8)}.xlsx`, `CompraCore — ${comparisonInfo.supplierName || "Proveedor"} — ${new Date(session.created_at).toLocaleDateString("es-AR")}`);
       } else if (kind === "simple") await exportUpdatePriceList(rows, `compracore-precios-${session.id.slice(0, 8)}.xlsx`);
       else await exportAllResults(rows, `pricecore-resultados-${session.id.slice(0, 8)}.xlsx`);
     } catch (e) { setActionError(e instanceof Error ? e.message : "No se pudo exportar."); }
@@ -228,22 +263,29 @@ export default function ResultsPage() {
     navigate("/history", { replace: true });
   }
 
-  if (loading) return <p className="text-sm text-steel-600">Cargando...</p>;
+  if (loading) return <p role="status" className="text-sm text-steel-600">Cargando…</p>;
+  if (loadError) return <p role="alert" className="rounded bg-danger-50 p-3 text-sm text-danger-500">{loadError}</p>;
   if (!session) return <p className="text-sm text-danger-500">No se encontró la sesión.</p>;
 
   return (
     <div>
       {actionError && <p role="alert" className="mb-3 rounded bg-danger-50 p-3 text-sm text-danger-500">{actionError}</p>}
-      {session.status === "closed" && <p className="mb-4 rounded bg-teal-50 p-3 text-sm">Comparación finalizada. Los resultados se conservan para consultar y exportar. <Link className="font-semibold underline" to="/comparisons/new">Iniciar nueva actualización</Link></p>}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="eyebrow">Comparación</p>
-          <h1 className="font-display text-2xl font-semibold text-ink">
-            {new Date(session.created_at).toLocaleDateString("es-AR")}
-          </h1>
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="mb-1 flex flex-wrap items-center gap-2 text-xs">
+            <Link to="/history" className="font-medium text-teal-600 hover:underline">Historial</Link>
+            <span className={clsx("rounded px-2 py-1 font-medium", isClosed ? "bg-success-50 text-success-500" : "bg-amber-50 text-amber-600")}>
+              {isClosed ? "Finalizada" : "En curso"}
+            </span>
+          </div>
+          <h1 className="break-words font-display text-2xl font-semibold text-ink">{comparisonInfo.supplierName || "Comparación"}</h1>
+          <p className="mt-1 break-words text-sm text-steel-600">
+            <time dateTime={session.created_at}>{new Date(session.created_at).toLocaleDateString("es-AR")}</time>
+            {comparisonInfo.fileName && <>{" · "}{comparisonInfo.fileName}</>}
+          </p>
         </div>
         <div className="flex flex-wrap items-start gap-2">
-          <button onClick={() => void downloadResults("approved")} disabled={exporting !== null || exportableCount === 0} className="rounded bg-teal-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{exporting === "approved" ? "Generando…" : "Descargar Excel personalizado"}</button>
+          <button onClick={() => void downloadResults("approved")} disabled={exporting !== null || exportableCount === 0} aria-describedby="export-availability" className="rounded bg-teal-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{exporting === "approved" ? "Generando…" : "Descargar Excel personalizado"}</button>
           <details className="relative text-sm"><summary className="cursor-pointer rounded border border-steel-200 bg-white px-3 py-2">Más acciones</summary>
             <div className="absolute right-0 z-20 mt-2 w-64 space-y-2 rounded border border-steel-200 bg-white p-3 shadow-lg">
               <button onClick={() => void downloadResults("simple")} disabled={exporting !== null || exportableCount === 0} className="block w-full rounded px-2 py-2 text-left text-steel-700 hover:bg-steel-50">{exporting === "simple" ? "Generando…" : "Lista simple (4 columnas)"}</button>
@@ -252,14 +294,30 @@ export default function ResultsPage() {
               <button onClick={handleDeleteSession} className="block w-full border-t border-steel-100 px-2 py-2 text-left text-danger-500">Eliminar comparación</button>
             </div>
           </details>
+          <p id="export-availability" className="w-full text-xs text-steel-600">
+            {exportableCount === 0 ? "El Excel se habilita cuando hay cambios aprobados." : "Cambios aprobados en la primera hoja y detalle completo en la segunda."}
+          </p>
         </div>
       </div>
 
-      <p className="mb-4 -mt-3 text-xs text-steel-600">Excel personalizado: primera hoja con códigos, descripción, precios y variación; segunda hoja con el detalle completo. La primera hoja sólo incluye cambios aprobados. En Más acciones sigue disponible la lista simple de 4 columnas.</p>
+      {isClosed && <p className="mb-4 rounded bg-teal-50 p-3 text-sm">Podés consultar y exportar estos resultados. <Link className="font-semibold underline" to="/comparisons/new">Iniciar nueva comparación</Link></p>}
       <section aria-label="Avance de identificación" className="panel mb-4 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="text-sm font-semibold">Tu catálogo: <span className="mono-num">{identifiedOwnCount} de {catalogTotal}</span> artículos identificados</h2><p className="mt-1 text-xs text-steel-600">{Math.max(0, catalogTotal - identifiedOwnCount)} artículos propios pendientes de identificar en la lista del proveedor. Aprobar precios es otro paso.</p></div>
-          {catalogGaps.length > 0 && <button disabled={isClosed} onClick={() => navigate(`/comparisons/${session.id}/review`)} className="rounded border border-violet-200 px-3 py-2 text-xs font-semibold text-violet-500 disabled:opacity-50">Identificar mis {catalogGaps.length} artículos pendientes</button>}
+          <h2 className="text-sm font-semibold">Tu catálogo · <span className="mono-num">{identifiedOwnCount} de {catalogTotal}</span> artículos identificados</h2>
+          {!isClosed && !presentationReview && (
+            <div className="flex flex-wrap gap-2">
+              {catalogGaps.length > 0 && (
+                <Link to={`/comparisons/${session.id}/review`} className="rounded border border-violet-200 px-3 py-2 text-xs font-semibold text-violet-500">
+                  Identificar artículos ({catalogGaps.length})
+                </Link>
+              )}
+              {presentationReviewCount > 0 && (
+                <button onClick={() => setPresentationReview({})} className="rounded border border-amber-400 px-3 py-2 text-xs font-semibold text-amber-600">
+                  Revisar cantidades ({presentationReviewCount})
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <progress aria-label="Artículos propios identificados" max={Math.max(1, catalogTotal)} value={identifiedOwnCount} className="mt-3 h-2 w-full accent-teal-500" />
         <details className="mt-2 text-xs text-steel-600"><summary className="cursor-pointer">¿Por qué identificados y aprobados son distintos?</summary><p className="mt-2">Los identificados cuentan artículos propios únicos. Abajo se cuentan resultados de precios: algunos necesitan revisar cantidades, otros esperan aprobación y otros no cambiaron. Un artículo puede tener varias filas o presentaciones en la lista del proveedor. Los artículos sin vínculo se revisan aparte.</p></details>
@@ -271,11 +329,12 @@ export default function ResultsPage() {
         <>
       <div className="panel mb-4 space-y-3 p-3">
         <div className="flex flex-wrap gap-2" role="group" aria-label="Vista de resultados">
-          {PRIMARY_VIEWS.map(f => <button key={f.key} aria-pressed={view === f.key} onClick={() => { setView(f.key); setFilter("all"); setReviewKind("all"); }} className={clsx("rounded px-3 py-2 text-sm font-medium", view === f.key ? "bg-teal-500 text-white" : "bg-steel-50 text-steel-600 hover:bg-steel-100")}>{f.label} <span className="mono-num ml-1 text-xs">{rows.filter(row => matchesResultFilters(row, f.key, "all", "all")).length}</span></button>)}
+          {PRIMARY_VIEWS.map(f => <button key={f.key} aria-pressed={view === f.key} onClick={() => { setView(f.key); setFilter("all"); setReviewKind("all"); }} className={clsx("rounded px-3 py-2 text-sm font-medium", view === f.key ? "bg-teal-500 text-white" : "bg-steel-50 text-steel-600 hover:bg-steel-100")}>{f.label} <span className="mono-num ml-1 text-xs">{counts.primary[f.key]}</span></button>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-        {view === "review" && <div className="flex flex-wrap gap-1" role="group" aria-label="Motivo de revisión">{([{ key: "all", label: "Todo" }, { key: "identification", label: "Identificar" }, { key: "presentations", label: "Presentación" }, { key: "price", label: "Precio / moneda" }] as { key: ReviewKind; label: string }[]).map(k => <button key={k.key} aria-pressed={reviewKind === k.key} onClick={() => setReviewKind(k.key)} className={clsx("rounded px-2 py-1 text-xs", reviewKind === k.key ? "bg-amber-50 font-semibold text-amber-600" : "text-steel-600 hover:bg-steel-50")}>{k.label} · {rows.filter(row => matchesResultFilters(row, "review", k.key, "all")).length}</button>)}</div>}
+        {view === "review" && <div className="flex flex-wrap gap-1" role="group" aria-label="Motivo de revisión">{REVIEW_FILTERS.map(k => <button key={k.key} aria-pressed={reviewKind === k.key} onClick={() => setReviewKind(k.key)} className={clsx("rounded px-2 py-1 text-xs", reviewKind === k.key ? "bg-amber-50 font-semibold text-amber-600" : "text-steel-600 hover:bg-steel-50")}>{k.label} · {counts.review[k.key]}</button>)}</div>}
         <select
+          aria-label="Ordenar resultados"
           value={sort}
           onChange={(e) => setSort(e.target.value as SortKey)}
           className="ml-auto rounded border border-steel-200 px-2 py-1.5 text-xs text-steel-600 focus:border-teal-500"
@@ -287,6 +346,7 @@ export default function ResultsPage() {
           ))}
         </select>
         <input
+          aria-label="Buscar por código o descripción"
           placeholder="Buscar código o descripción..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -296,8 +356,6 @@ export default function ResultsPage() {
         <details className="text-xs text-steel-600"><summary className="cursor-pointer">Filtros adicionales{filter !== "all" ? " · 1 activo" : ""}</summary>
           <div className="mt-2 flex flex-wrap items-center gap-2"><select aria-label="Filtro adicional" value={filter} onChange={e => setFilter(e.target.value as ExtraFilter)} className="field-control max-w-full">{EXTRA_FILTERS.map(f => <option key={f.key} value={f.key}>{f.label}</option>)}</select>{filter !== "all" && <button onClick={() => setFilter("all")} className="text-teal-600">Quitar filtro adicional</button>}<span>Se combina con la pestaña y la búsqueda actuales.</span></div>
         </details>
-        {view === "review" && reviewKind === "presentations" && presentationReviewCount > 0 && <button disabled={isClosed} onClick={() => setPresentationReview({})} className="rounded bg-amber-600 px-3 py-2 text-xs font-semibold text-white">Revisar presentaciones una por una</button>}
-        {view === "review" && reviewKind === "identification" && pendingReviewCount > 0 && !isClosed && <Link to={`/comparisons/${session.id}/review`} className="inline-block rounded bg-amber-600 px-3 py-2 text-xs font-semibold text-white">Identificar uno por uno</Link>}
         <details className="text-xs text-steel-600"><summary className="cursor-pointer">Datos del proveedor y configuración</summary><p className="mt-2">Lista original: {session.total_items.toLocaleString("es-AR")} filas. «Lista completa» incluye artículos que no vendés. Un resultado puede representar una presentación propia de esa fila.</p><p className="mt-2">Avisos desde +{rows[0]?.item.presentation_limits?.increase ?? 100}% / −{rows[0]?.item.presentation_limits?.decrease ?? 50}%, sin cantidades confirmadas.</p><button disabled={deciding || isClosed} onClick={refreshLimits} className="mt-2 rounded border border-steel-200 px-3 py-2 text-teal-600 disabled:opacity-50">Actualizar límites del proveedor</button></details>
       </div>
 
@@ -315,7 +373,6 @@ export default function ResultsPage() {
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10 border-b border-steel-100 bg-steel-50 text-left text-xs font-medium text-steel-600">
             <tr>
-              <th className="px-3 py-2"></th>
               <th className="px-3 py-2">Producto</th>
               <th className="px-3 py-2">Código</th>
               <th className="px-3 py-2">Precio anterior</th>
@@ -328,8 +385,7 @@ export default function ResultsPage() {
           <tbody className="divide-y divide-steel-100">
             {visibleRows.map((row) => (
               <tr key={`${row.item.id}::${row.product?.id ?? "none"}`} className="hover:bg-steel-50">
-                <td className="px-3 py-2"></td>
-                <td className="max-w-xs truncate px-3 py-2 text-ink">
+                <td className="max-w-xs px-3 py-2 text-ink">
                   {row.product?.description ?? row.item.supplier_description}
                 </td>
                 <td className="mono-num px-3 py-2 text-steel-600">{row.product?.code ?? row.item.supplier_code}</td>
@@ -346,7 +402,7 @@ export default function ResultsPage() {
                 <td className="px-3 py-2 text-right">
                   <div className="flex flex-wrap justify-end gap-1">
                     {!isClosed && resultStatus(row) === "pending" && <button disabled={deciding} onClick={() => decide(row, "approved")} className="rounded bg-success-500 px-2 py-1 text-xs font-semibold text-white">Aprobar precio</button>}
-                    {!isClosed && resultStatus(row) === "presentations" ? <button onClick={() => setPresentationReview({ initialItemId: row.item.id })} className="rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-600">Revisar cantidades</button> : <button onClick={() => resultStatus(row) === "identification" ? navigate(`/comparisons/${session.id}/review${row.product ? `?productId=${row.product.id}` : ""}`) : setSelected(row)} className="rounded px-2 py-1 text-xs font-medium text-teal-600 hover:bg-steel-50">{!isClosed && resultStatus(row) === "identification" ? "Identificar" : "Ver detalle"}</button>}
+                    {!isClosed && resultStatus(row) === "presentations" ? <button onClick={() => setPresentationReview({ initialItemId: row.item.id })} className="rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-600">Revisar cantidades</button> : <button onClick={() => !isClosed && resultStatus(row) === "identification" ? navigate(`/comparisons/${session.id}/review${row.product ? `?productId=${row.product.id}` : ""}`) : setSelected(row)} className="rounded px-2 py-1 text-xs font-medium text-teal-600 hover:bg-steel-50">{!isClosed && resultStatus(row) === "identification" ? "Identificar" : "Ver detalle"}</button>}
                   </div>
 
                 </td>
