@@ -156,7 +156,7 @@ export async function persistSupplierImport(supplierId: string, fileName: string
       column_mapping: { ...mapping, number_format: money.numberFormat, price_mode: options.mode, price_selection: money.preferOffer ? "offer_when_available" : "normal", duplicate_code_selection: options.useAlternateForConflicts ? "alternate_when_unique" : "review" } as Record<string, string> });
     for (const row of accepted) await tx.objectStore("priceListItems").put({ ...row.item!, price_list_id: id });
     const old = (await tx.objectStore("supplierColumnConfig").index("bySupplier").getAll(supplierId))[0];
-    const ambiguousCodes = [...new Set([...(old?.ambiguous_primary_codes ?? []), ...(options.ambiguousCodes ?? []),
+    const ambiguousCodes = [...new Set([...(old?.code_column === mapping.code && old?.alternate_code_column === mapping.alternateCode ? old?.ambiguous_primary_codes ?? [] : []), ...(options.ambiguousCodes ?? []),
       ...(options.useAlternateForConflicts ? accepted.filter(r => r.item?.code_source === "alternate").map(r => sourceCode(r.original,mapping.code,r.source)).filter(Boolean) : [])])];
     await tx.objectStore("supplierColumnConfig").put({ ...old, id: old?.id ?? newId(), supplier_id: supplierId,
       code_column: mapping.code ?? null, alternate_code_column: mapping.alternateCode ?? null, use_alternate_for_conflicts: options.useAlternateForConflicts === true, ambiguous_primary_codes: ambiguousCodes,

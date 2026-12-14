@@ -60,6 +60,10 @@ describe("bloqueos visibles al procesar",()=>{
   expect(partial[0].item?.supplier_code).toBe("118.0001");
   const missing=buildSupplierPreview({rows:[{...first,SKU:""}],headers:Object.keys(first),headerRowIndex:0},mapping,money,{...options,useAlternateForConflicts:true,ambiguousCodes:config?.ambiguous_primary_codes},"ARS");
   expect(missing[0].status).toBe("error");
+  const swapped={...mapping,code:"SKU",alternateCode:"CSP"};
+  const remapped=buildSupplierPreview({rows:[first,second],headers:Object.keys(first),headerRowIndex:0},swapped,money,{...options,useAlternateForConflicts:true},"ARS");
+  await persistSupplierImport(supplier.id,"columnas distintas.csv",remapped,swapped,money,{...options,useAlternateForConflicts:true});
+  expect((await supplierColumnConfigRepo.get(supplier.id))?.ambiguous_primary_codes).toEqual([]);
  });
  it("mantiene la revisión si el SKU alternativo falta, también es ambiguo o colisiona con otro código",()=>{
   for(const rows of [[first,{...second,SKU:""}],[first,{...second,SKU:first.SKU}],[first,second,{...first,CSP:"118.0001",SKU:"OTRO",Descripción:"Otra pieza",Precio:5000}]]) {

@@ -36,7 +36,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       const saved = settings.remember_column_mapping === false ? undefined : await supplierColumnConfigRepo.get(supplier.id);
       const remembered = mappingFromConfig(saved, result.headers, suggestColumnMapping(result.headers));
       setMapping(remembered);
-      setOptions({ mode: saved?.price_mode ?? (remembered.base && !isUnitPriceColumn(remembered.price) ? "quoted" : "unit"), baseRules: saved?.base_rules ?? {}, useAlternateForConflicts: saved?.use_alternate_for_conflicts === true, ambiguousCodes: saved?.ambiguous_primary_codes ?? [] });
+      setOptions({ mode: saved?.price_mode ?? (remembered.base && !isUnitPriceColumn(remembered.price) ? "quoted" : "unit"), baseRules: saved?.base_rules ?? {}, useAlternateForConflicts: saved?.use_alternate_for_conflicts === true, ambiguousCodes: saved?.code_column === remembered.code && saved?.alternate_code_column === remembered.alternateCode ? saved?.ambiguous_primary_codes ?? [] : [] });
       setMoney({ ...emptyMoneyOptions(), numberFormat: saved?.price_number_format ?? "auto", preferOffer: saved?.prefer_offer ?? false });
       setChoices({}); setOmit(false); setBook(result); setSheet(0); setFileName(file.name);
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo abrir el archivo."); }
@@ -91,7 +91,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       <div className="grid gap-3 md:grid-cols-2">{(Object.keys(labels) as (keyof ColumnMapping)[]).map(field =>
         <label key={field} className="text-sm">{labels[field]} {["code", "description", "price"].includes(field) ? "*" : ""}
           <select aria-label={labels[field]} className="mt-1 block w-full rounded border p-2" value={mapping[field] ?? ""}
-            onChange={e => { setMapping({ ...mapping, [field]: e.target.value || undefined }); setChoices({}); setOmit(false); }}>
+            onChange={e => { setMapping({ ...mapping, [field]: e.target.value || undefined }); setChoices({}); setOmit(false); if (field === "code" || field === "alternateCode") setOptions(o => ({...o,ambiguousCodes:[]})); }}>
             <option value="">Sin columna</option>{parsed.headers.map(h => <option key={h} value={h}>{h}</option>)}
           </select>
         </label>)}</div>
