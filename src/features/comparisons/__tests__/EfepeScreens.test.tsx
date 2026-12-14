@@ -46,6 +46,7 @@ async function mountPiece(f: {products:Product[];session:ComparisonSession;items
 describe("pantallas de revisión Efepe",()=>{
  it("reúne las dos presentaciones, muestra diferencia de largo y sólo guarda después de confirmar cantidades",async()=>{
   const f=await fixture();const refresh=await mountPiece(f);
+  act(()=>field("Buscar proveedor por código o descripción").props.onChange({target:{value:"65PF"}}));
   await click("Identificar artículo: 65PF832");
   expect(text()).toContain("Largo:");expect(text()).toContain("31.75");
   expect(button("Guardar vínculo y seguir").props.disabled).toBe(true);
