@@ -4,15 +4,20 @@ import { importCurrency, type ImportMoneyOptions } from "./importMoney";
 import { selectSupplierPrice } from "./priceSelection";
 import type { ParsedFile } from "./fileParsing";
 import type { ColumnMapping } from "./columnMapping";
-import type { Currency, ImportReportRow, PriceListItem, SupplierColumnConfig } from "@/types/database";
+import type { Currency, ImportReportRow, PriceListItem, SourceRow, SupplierColumnConfig } from "@/types/database";
 
 export interface SupplierImportOptions {
   useAlternateForConflicts?: boolean;
+  ambiguousCodes?: string[];
   mode: "unit" | "quoted";
   baseRules: Record<string, number>;
 }
 export type ImportRow = ImportReportRow & { index: number; item?: PriceListItem; conflictKey?: string };
 export type ConflictChoices = Record<string, number>;
+function sourceCode(row: Record<string, unknown>, column?: string, source?: SourceRow): string {
+  const raw = row[column ?? ""];
+  return String(typeof raw === "number" ? source?.formatted?.[column ?? ""] ?? raw : raw ?? "").trim();
+}
 export function isUnitPriceColumn(column?: string): boolean { return /unitari|por\s+unidad(?:es)?\b/i.test(column ?? ""); }
 export function parsePriceBase(raw: unknown, rules: Record<string, number> = {}): number | null {
   const key = String(raw ?? "").trim();
@@ -39,12 +44,11 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
   options: SupplierImportOptions, currency: Currency, choices: ConflictChoices = {}): ImportRow[] {
   const rows: ImportRow[] = parsed.rows.map((row, index) => {
     const source = parsed.sources?.[index] ?? { sheet: parsed.sheetName ?? "Hoja 1", row: parsed.headerRowIndex + index + 2 };
-    const codeText = (column?: string) => {
-      const raw = row[column ?? ""];
-      return String(typeof raw === "number" ? source.formatted?.[column ?? ""] ?? raw : raw ?? "").trim();
-    };
-    const primary = codeText(mapping.code), alternate = codeText(mapping.alternateCode), code = primary || alternate;
+    const primary = sourceCode(row,mapping.code,source), alternate = sourceCode(row,mapping.alternateCode,source);
+    const knownAmbiguous = options.useAlternateForConflicts && options.ambiguousCodes?.includes(primary);
+    const code = knownAmbiguous ? alternate || primary : primary || alternate;
     const result: ImportRow = { source, code, original: row, index, status: "valid", reason: "" };
+    if (knownAmbiguous && !alternate) return { ...result, status: "error", reason: "El código principal " + primary + " ya se confirmó como ambiguo. Falta su código alternativo para conservar la identidad de esta fila." };
     if (!code) return { ...result, status: "omitted", reason: "Sin código principal ni alternativo." };
     try {
       const description = String(row[mapping.description ?? ""] ?? "").trim();
@@ -69,12 +73,12 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
         source_price_column: selected.column, parsed_price: amount, parse_error: null,
         price_basis: { mode: options.mode, quoted_quantity: quantity, original_base: originalBase,
           packaging_quantity: packed, original_amount: amount, unit_price: amount / quantity },
-        source_row: source, code_source: primary ? "primary" : "alternate",
+        source_row: source, code_source: primary && !knownAmbiguous ? "primary" : "alternate",
         match_state: "not_found", match_level: null, match_score: null, matched_product_id: null,
         raw_data: row, created_at: nowISO(),
       };
-      result.status = primary ? "valid" : "alternate";
-      result.reason = primary ? "" : "Se usa el código alternativo porque el principal está vacío.";
+      result.status = primary && !knownAmbiguous ? "valid" : "alternate";
+      result.reason = knownAmbiguous ? "Se conserva el código alternativo aprendido porque " + primary + " es un código principal ambiguo." : primary ? "" : "Se usa el código alternativo porque el principal está vacío.";
     } catch (e) { result.status = "error"; result.reason = e instanceof Error ? e.message : "Fila inválida"; }
     return result;
   });
@@ -152,8 +156,10 @@ export async function persistSupplierImport(supplierId: string, fileName: string
       column_mapping: { ...mapping, number_format: money.numberFormat, price_mode: options.mode, price_selection: money.preferOffer ? "offer_when_available" : "normal", duplicate_code_selection: options.useAlternateForConflicts ? "alternate_when_unique" : "review" } as Record<string, string> });
     for (const row of accepted) await tx.objectStore("priceListItems").put({ ...row.item!, price_list_id: id });
     const old = (await tx.objectStore("supplierColumnConfig").index("bySupplier").getAll(supplierId))[0];
+    const ambiguousCodes = [...new Set([...(old?.ambiguous_primary_codes ?? []), ...(options.ambiguousCodes ?? []),
+      ...(options.useAlternateForConflicts ? accepted.filter(r => r.item?.code_source === "alternate").map(r => sourceCode(r.original,mapping.code,r.source)).filter(Boolean) : [])])];
     await tx.objectStore("supplierColumnConfig").put({ ...old, id: old?.id ?? newId(), supplier_id: supplierId,
-      code_column: mapping.code ?? null, alternate_code_column: mapping.alternateCode ?? null, use_alternate_for_conflicts: options.useAlternateForConflicts === true,
+      code_column: mapping.code ?? null, alternate_code_column: mapping.alternateCode ?? null, use_alternate_for_conflicts: options.useAlternateForConflicts === true, ambiguous_primary_codes: ambiguousCodes,
       description_column: mapping.description ?? null, price_column: mapping.price ?? null, offer_price_column: mapping.offerPrice ?? null,
       unit_column: mapping.unit ?? null, currency_column: mapping.currency ?? null, brand_column: mapping.brand ?? null, ean_column: mapping.ean ?? null,
       base_column: mapping.base ?? null, packaging_column: mapping.packaging ?? null, price_mode: options.mode, base_rules: options.baseRules,

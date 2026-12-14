@@ -53,7 +53,13 @@ describe("bloqueos visibles al procesar",()=>{
   expect((await supplierColumnConfigRepo.get(supplier.id))?.use_alternate_for_conflicts).toBe(true);
   act(()=>renderer.unmount());await mount(vi.fn().mockResolvedValue(undefined));
   expect(renderer.root.findByProps({"aria-label":"Usar alternativos para códigos repetidos"}).props.checked).toBe(true);
-  expect(text()).toContain("0 códigos en conflicto");
+  expect(renderer.root.findByProps({"aria-live":"polite"}).findByType("b").children.join("")).toContain("0 códigos en conflicto");
+  const config=await supplierColumnConfigRepo.get(supplier.id);
+  expect(config?.ambiguous_primary_codes).toEqual(["REPETIDO"]);
+  const partial=buildSupplierPreview({rows:[first],headers:Object.keys(first),headerRowIndex:0},mapping,money,{...options,useAlternateForConflicts:true,ambiguousCodes:config?.ambiguous_primary_codes},"ARS");
+  expect(partial[0].item?.supplier_code).toBe("118.0001");
+  const missing=buildSupplierPreview({rows:[{...first,SKU:""}],headers:Object.keys(first),headerRowIndex:0},mapping,money,{...options,useAlternateForConflicts:true,ambiguousCodes:config?.ambiguous_primary_codes},"ARS");
+  expect(missing[0].status).toBe("error");
  });
  it("mantiene la revisión si el SKU alternativo falta, también es ambiguo o colisiona con otro código",()=>{
   for(const rows of [[first,{...second,SKU:""}],[first,{...second,SKU:first.SKU}],[first,second,{...first,CSP:"118.0001",SKU:"OTRO",Descripción:"Otra pieza",Precio:5000}]]) {
