@@ -10,7 +10,14 @@ export type PriceListStatus = "uploaded" | "mapped" | "processing" | "processed"
 export type PriceChangeStatus = "pending" | "approved" | "rejected" | "edited";
 export type Currency = "ARS" | "USD";
 
+export interface FamilyEquivalence { id: string; own_label: string; supplier_label: string; created_at: string }
+export interface SourceRow { sheet: string; row: number; formatted?: Record<string, string> }
+export interface PriceBasis { mode: "unit" | "quoted"; quoted_quantity: number; packaging_quantity: number | null; original_base: string; original_amount: number; unit_price: number }
+export interface ImportReportRow { source: SourceRow; code: string; original: Record<string, unknown>; status: string; reason: string }
+export interface ApprovalRecord { price: number; currency: Currency; decided_at: string | null; replaced_at: string; reason: string }
+
 export interface Supplier {
+  family_equivalences?: FamilyEquivalence[];
   id: string;
   name: string;
   code: string;
@@ -37,6 +44,11 @@ export interface SupplierColumnConfig {
   id: string;
   supplier_id: string;
   code_column: string | null;
+  alternate_code_column?: string | null;
+  base_column?: string | null;
+  packaging_column?: string | null;
+  price_mode?: "unit" | "quoted";
+  base_rules?: Record<string, number>;
   description_column: string | null;
   price_column: string | null;
   offer_price_column?: string | null;
@@ -68,6 +80,8 @@ export interface Product {
 }
 
 export interface PriceList {
+  import_report?: ImportReportRow[];
+  supplements?: { file_name: string; applied_at: string; added: number; changed: number; previous_approvals?: { product_id: string; supplier_code: string; price: number; currency: Currency; decided_at: string | null }[] }[];
   id: string;
   supplier_id: string;
   file_name: string;
@@ -85,6 +99,10 @@ export interface PresentationConversion {
 }
 
 export interface PriceListItem {
+  source_row?: SourceRow;
+  code_source?: "primary" | "alternate";
+  price_basis?: PriceBasis;
+  measure_exception?: { differences: string[]; reason: string; recorded_at: string };
   id: string;
   price_list_id: string;
   supplier_code: string;
@@ -136,6 +154,7 @@ export interface ComparisonSession {
 }
 
 export interface PriceChange {
+  approval_history?: ApprovalRecord[];
   id: string;
   comparison_session_id: string;
   price_list_item_id: string;
@@ -199,7 +218,7 @@ export interface MatchingSettings {
   auto_confirm_exact?: boolean;
 }
 
-export type UndoStore = "suppliers" | "priceListItems" | "priceChanges" | "equivalences" | "discontinuedCodes" | "comparisonSessions" | "presentationRules";
+export type UndoStore = "priceLists" | "suppliers" | "priceListItems" | "priceChanges" | "equivalences" | "discontinuedCodes" | "comparisonSessions" | "presentationRules";
 export interface UndoPatch { store: UndoStore; id: string; before: unknown | null; after: unknown | null }
 export interface UndoAction { id: string; sequence: number; label: string; session_id?: string; supplier_id?: string; created_at: string; patches: UndoPatch[] }
 

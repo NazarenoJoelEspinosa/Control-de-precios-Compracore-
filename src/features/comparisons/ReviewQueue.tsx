@@ -26,7 +26,7 @@ export default function ReviewQueue() {
         equivalencesRepo.listForSupplier(current.supplier_id), discontinuedCodesRepo.listForSupplier(current.supplier_id), suppliersRepo.get(current.supplier_id),
       ]);
       const identified = new Set(source.filter(i => i.match_state === "safe").flatMap(i => i.matched_presentations?.map(c => c.product_id) ?? [i.matched_product_id]));
-      setProducts(catalog.filter(p => p.active && !identified.has(p.id)));
+      setProducts(catalog.filter(p => p.active));
       setItems(source); setEquivalences(memory); setDiscontinued(stopped); setIgnorePrefix(supplier?.ignore_et_prefix === true); setError("");
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo cargar tu catálogo."); }
     finally { setLoading(false); }

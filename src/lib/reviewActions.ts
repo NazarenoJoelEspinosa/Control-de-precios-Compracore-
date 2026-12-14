@@ -1,3 +1,4 @@
+import { savePieceLinks } from "./pieceLinks";
 import { beginUndoAction } from "./undoHistory";
 import { presentationReviewReason } from "./presentationReview";
 import { getDB } from "./db";
@@ -8,7 +9,7 @@ import type { ComparisonSession, PriceListItem } from "@/types/database";
 
 /** Confirmar identidad no aprueba el precio: éste queda pendiente de revisión. */
 export async function confirmMatch(session: ComparisonSession, item: PriceListItem, productId: string): Promise<void> {
-  await resolve(session, item, "confirm", productId);
+  await savePieceLinks(session, [{ itemId: item.id, conversions: [{ product_id: productId, supplier_quantity: item.price_basis?.quoted_quantity ?? 1, own_quantity: 1 }] }]);
 }
 export async function rejectSuggestion(session: ComparisonSession, item: PriceListItem): Promise<void> {
   await resolve(session, item, "reject");

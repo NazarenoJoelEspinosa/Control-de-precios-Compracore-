@@ -1,6 +1,6 @@
 import { canonicalHeader } from "./normalize";
 
-export type ColumnField = "code" | "description" | "price" | "offerPrice" | "unit" | "brand" | "ean" | "currency";
+export type ColumnField = "alternateCode" | "base" | "packaging" | "code" | "description" | "price" | "offerPrice" | "unit" | "brand" | "ean" | "currency";
 
 /**
  * Alias conocidos por campo — portado de FILE_ALIASES en CompraCore, ampliado.
@@ -8,6 +8,9 @@ export type ColumnField = "code" | "description" | "price" | "offerPrice" | "uni
  * (nunca se aplica sin pasar por la pantalla de confirmación).
  */
 const FIELD_ALIASES: Record<ColumnField, string[]> = {
+  alternateCode: ["codigo alternativo", "codigo respaldo", "codigo 2"],
+  base: ["base", "base cotizacion", "unidad cotizacion"],
+  packaging: ["cantidad embalaje", "embalaje", "bulto"],
   code: ["codigo", "cod", "sku", "codigo interno", "codigo producto", "id", "articulo", "cod articulo", "referencia"],
   description: ["descripcion", "desc", "producto", "detalle", "nombre", "denominacion", "articulo descripcion"],
   price: ["precio", "precio normal", "precio lista", "precio de lista", "precio neto", "precio unitario", "importe", "pvp", "precio venta", "costo"],
@@ -19,6 +22,9 @@ const FIELD_ALIASES: Record<ColumnField, string[]> = {
 };
 
 export interface ColumnMapping {
+  alternateCode?: string;
+  base?: string;
+  packaging?: string;
   code?: string;
   description?: string;
   price?: string;

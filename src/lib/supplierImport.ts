@@ -1,0 +1,133 @@
+import { getDB, newId, nowISO } from "./db";
+import { parseDecimal } from "./normalize";
+import { importCurrency, type ImportMoneyOptions } from "./importMoney";
+import { selectSupplierPrice } from "./priceSelection";
+import type { ParsedFile } from "./fileParsing";
+import type { ColumnMapping } from "./columnMapping";
+import type { Currency, ImportReportRow, PriceListItem, SupplierColumnConfig } from "@/types/database";
+
+export interface SupplierImportOptions {
+  mode: "unit" | "quoted";
+  baseRules: Record<string, number>;
+}
+export type ImportRow = ImportReportRow & { index: number; item?: PriceListItem; conflictKey?: string };
+export type ConflictChoices = Record<string, number>;
+export function parsePriceBase(raw: unknown, rules: Record<string, number> = {}): number | null {
+  const key = String(raw ?? "").trim();
+  const override = rules[key];
+  if (override !== undefined) return Number.isFinite(override) && override > 0 ? override : null;
+  if (/^(unidades?|u|un|xu)$/i.test(key)) return 1;
+  const match = key.match(/^UN\.(\d+)$/i);
+  if (match) { const n = Number(match[1]); return n > 0 ? n : null; }
+  // Bases numéricas sólo son cantidades explícitas, nunca separadores de miles inferidos.
+  if (/^\d+$/.test(key)) { const n = Number(key); return n > 0 ? n : null; }
+  return null;
+}
+function packaging(description: string, raw: unknown): number | null {
+  const text = String(raw ?? "").trim();
+  if (text) return /^\d+$/.test(text) && Number(text) > 0 ? Number(text) : null;
+  const match = description.match(/\(\s*cant(?:idad)?\.?\s*[:.]?\s*(\d+)\s*\)/i);
+  return match ? Number(match[1]) : null;
+}
+export function importFingerprint(item: PriceListItem): string {
+  return JSON.stringify([item.supplier_code, item.supplier_description, item.supplier_unit, item.supplier_brand,
+    item.parsed_price, item.supplier_currency, item.price_basis?.quoted_quantity ?? 1, item.price_basis?.packaging_quantity ?? packaging(item.supplier_description, ""), item.price_source ?? "normal"]);
+}
+export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping, money: ImportMoneyOptions,
+  options: SupplierImportOptions, currency: Currency, choices: ConflictChoices = {}): ImportRow[] {
+  const rows: ImportRow[] = parsed.rows.map((row, index) => {
+    const source = parsed.sources?.[index] ?? { sheet: parsed.sheetName ?? "Hoja 1", row: parsed.headerRowIndex + index + 2 };
+    const codeText = (column?: string) => {
+      const raw = row[column ?? ""];
+      return String(typeof raw === "number" ? source.formatted?.[column ?? ""] ?? raw : raw ?? "").trim();
+    };
+    const primary = codeText(mapping.code), alternate = codeText(mapping.alternateCode), code = primary || alternate;
+    const result: ImportRow = { source, code, original: row, index, status: "valid", reason: "" };
+    if (!code) return { ...result, status: "omitted", reason: "Sin código principal ni alternativo." };
+    try {
+      const description = String(row[mapping.description ?? ""] ?? "").trim();
+      if (!description) throw Error("Falta la descripción.");
+      const selected = selectSupplierPrice(row, mapping, money.preferOffer, money.numberFormat);
+      if (selected.error) throw Error(selected.error);
+      const amount = parseDecimal(selected.raw, money.numberFormat);
+      if (amount === null || !Number.isFinite(amount) || amount <= 0) throw Error("El precio debe ser mayor que cero.");
+      const importedCurrency = importCurrency(selected.raw, row[mapping.currency ?? ""], currency, money);
+      if (importedCurrency.error) throw Error(importedCurrency.error);
+      const originalBase = String(row[mapping.base ?? ""] ?? "").trim();
+      const quotedBase = mapping.base ? parsePriceBase(originalBase, options.baseRules) : options.mode === "unit" ? 1 : null;
+      if (!quotedBase) throw Error(`Base de cotización vacía o desconocida: «${originalBase}». Indicá cuántas unidades cubre.`);
+      const packed = packaging(description, row[mapping.packaging ?? ""]);
+      if (mapping.packaging && String(row[mapping.packaging] ?? "").trim() && !packed) throw Error("Cantidad de embalaje inválida.");
+      const quantity = options.mode === "unit" ? 1 : quotedBase;
+      result.item = {
+        id: newId(), price_list_id: "", supplier_code: code, supplier_description: description,
+        supplier_unit: String(row[mapping.unit ?? ""] ?? "").trim(), supplier_brand: String(row[mapping.brand ?? ""] ?? "").trim(),
+        supplier_currency: importedCurrency.currency, raw_price: String(selected.raw), price_source: selected.source,
+        source_price_column: selected.column, parsed_price: amount, parse_error: null,
+        price_basis: { mode: options.mode, quoted_quantity: quantity, original_base: originalBase,
+          packaging_quantity: packed, original_amount: amount, unit_price: amount / quantity },
+        source_row: source, code_source: primary ? "primary" : "alternate",
+        match_state: "not_found", match_level: null, match_score: null, matched_product_id: null,
+        raw_data: row, created_at: nowISO(),
+      };
+      result.status = primary ? "valid" : "alternate";
+      result.reason = primary ? "" : "Se usa el código alternativo porque el principal está vacío.";
+    } catch (e) { result.status = "error"; result.reason = e instanceof Error ? e.message : "Fila inválida"; }
+    return result;
+  });
+  const byCode = new Map<string, ImportRow[]>();
+  for (const row of rows) if (row.item) { const group = byCode.get(row.code) ?? []; group.push(row); byCode.set(row.code, group); }
+  for (const [code, group] of byCode) {
+    const unique = new Map<string, ImportRow>();
+    for (const row of group) {
+      const fingerprint = importFingerprint(row.item!);
+      if (unique.has(fingerprint)) { row.status = "identical"; row.reason = `Idéntica a la fila ${unique.get(fingerprint)!.source.row}; no se duplica.`; }
+      else unique.set(fingerprint, row);
+    }
+    if (unique.size > 1) for (const row of unique.values()) {
+      row.conflictKey = code;
+      row.status = choices[code] === row.index ? "selected" : "conflict";
+      row.reason = choices[code] === undefined ? "Mismo código con datos distintos. Elegí una fila; las otras se omitirán." :
+        choices[code] === row.index ? "Versión elegida para este código." : "Versión descartada al resolver el conflicto.";
+    }
+  }
+  return rows;
+}
+export function acceptedImportRows(rows: ImportRow[]): ImportRow[] {
+  return rows.filter(r => r.item && ["valid", "alternate", "selected"].includes(r.status));
+}
+export function importReport(rows: ImportRow[]): ImportReportRow[] {
+  return rows.map(({ source, code, original, status, reason }) => ({ source, code, original, status, reason }));
+}
+export function mappingFromConfig(config: SupplierColumnConfig | undefined, headers: string[], suggested: ColumnMapping): ColumnMapping {
+  if (!config) return suggested;
+  const columns: ColumnMapping = { code: config.code_column ?? undefined, alternateCode: config.alternate_code_column ?? undefined,
+    description: config.description_column ?? undefined, price: config.price_column ?? undefined, offerPrice: config.offer_price_column ?? undefined,
+    unit: config.unit_column ?? undefined, brand: config.brand_column ?? undefined, ean: config.ean_column ?? undefined,
+    currency: config.currency_column ?? undefined, base: config.base_column ?? undefined, packaging: config.packaging_column ?? undefined };
+  return Object.fromEntries(Object.entries(columns).map(([key, value]) => [key, value && headers.includes(value) ? value : suggested[key as keyof ColumnMapping]]));
+}
+export async function persistSupplierImport(supplierId: string, fileName: string, rows: ImportRow[], mapping: ColumnMapping,
+  money: ImportMoneyOptions, options: SupplierImportOptions): Promise<string> {
+  const accepted = acceptedImportRows(rows);
+  if (!accepted.length) throw Error("No hay filas válidas para cargar.");
+  if (rows.some(r => r.conflictKey && !rows.some(other => other.code === r.code && other.status === "selected"))) throw Error("Resolvé los códigos en conflicto.");
+  const db = await getDB(), tx = db.transaction(["suppliers", "priceLists", "priceListItems", "supplierColumnConfig"], "readwrite");
+  try {
+    const supplier = await tx.objectStore("suppliers").get(supplierId);
+    if (!supplier?.active || supplier.deleted_at) throw Error("El proveedor ya no está activo.");
+    const id = newId();
+    await tx.objectStore("priceLists").put({ id, supplier_id: supplierId, file_name: fileName, row_count: accepted.length,
+      status: "mapped", created_at: nowISO(), import_report: importReport(rows),
+      column_mapping: { ...mapping, number_format: money.numberFormat, price_mode: options.mode, price_selection: money.preferOffer ? "offer_when_available" : "normal" } as Record<string, string> });
+    for (const row of accepted) await tx.objectStore("priceListItems").put({ ...row.item!, price_list_id: id });
+    const old = (await tx.objectStore("supplierColumnConfig").index("bySupplier").getAll(supplierId))[0];
+    await tx.objectStore("supplierColumnConfig").put({ ...old, id: old?.id ?? newId(), supplier_id: supplierId,
+      code_column: mapping.code ?? null, alternate_code_column: mapping.alternateCode ?? null,
+      description_column: mapping.description ?? null, price_column: mapping.price ?? null, offer_price_column: mapping.offerPrice ?? null,
+      unit_column: mapping.unit ?? null, currency_column: mapping.currency ?? null, brand_column: mapping.brand ?? null, ean_column: mapping.ean ?? null,
+      base_column: mapping.base ?? null, packaging_column: mapping.packaging ?? null, price_mode: options.mode, base_rules: options.baseRules,
+      price_number_format: money.numberFormat, prefer_offer: money.preferOffer });
+    await tx.done; return id;
+  } catch (e) { try { tx.abort(); } catch { /* ya abortada */ } await tx.done.catch(() => undefined); throw e; }
+}

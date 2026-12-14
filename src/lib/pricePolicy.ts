@@ -1,3 +1,4 @@
+import { comparePiece } from "./pieceIdentity";
 import type { Currency, PriceListItem, Product } from "@/types/database";
 
 export function parseCurrency(value: unknown, fallback: Currency): { currency: Currency | null; error: string | null } {
@@ -28,6 +29,7 @@ export function parsePriceCurrency(price: unknown, currency: unknown, fallback: 
 export function priceIssue(item: PriceListItem, product: Product | null): string | null {
   if (item.parse_error || item.parsed_price === null || !Number.isFinite(item.parsed_price)) return item.parse_error || "Precio inválido o vacío";
   if (item.comparison_error) return item.comparison_error;
+  if (product) { const differences = comparePiece(product, item).differences.filter(d => !item.measure_exception?.differences.includes(d)); if (differences.length) return "Confirmá la identidad o registrá una excepción: " + differences.join("; "); }
   if (item.currency_error) return item.currency_error;
   if (product && item.supplier_currency && item.supplier_currency !== product.currency) {
     return `Moneda incompatible: proveedor ${item.supplier_currency}, catálogo ${product.currency}. Corregí la moneda o la lista; no se convierte automáticamente.`;
