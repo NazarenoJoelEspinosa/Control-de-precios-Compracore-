@@ -45,6 +45,8 @@ export interface SupplierColumnConfig {
   supplier_id: string;
   code_column: string | null;
   alternate_code_column?: string | null;
+  use_alternate_for_conflicts?: boolean;
+  ambiguous_primary_codes?: string[];
   base_column?: string | null;
   packaging_column?: string | null;
   price_mode?: "unit" | "quoted";

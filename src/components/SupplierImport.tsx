@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import ImportMoneySettings from "./ImportMoneySettings";
 import { parseSpreadsheetFile, type ParsedFile } from "@/lib/fileParsing";
 import { suggestColumnMapping, type ColumnMapping } from "@/lib/columnMapping";
 import { emptyMoneyOptions, inspectImportMoney, type ImportMoneyOptions } from "@/lib/importMoney";
-import { acceptedImportRows, buildSupplierPreview, importFingerprint, mappingFromConfig, parsePriceBase, type ImportRow, type SupplierImportOptions } from "@/lib/supplierImport";
+import { acceptedImportRows, buildSupplierPreview, importFingerprint, isUnitPriceColumn, mappingFromConfig, parsePriceBase, type ImportRow, type SupplierImportOptions } from "@/lib/supplierImport";
 import { supplierColumnConfigRepo, settingsRepo } from "@/lib/db";
 import type { PriceChange, PriceListItem, Supplier } from "@/types/database";
 import { formatPrice } from "@/lib/normalize";
@@ -25,6 +25,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
   const [choices, setChoices] = useState<Record<string, number>>({});
   const [omit, setOmit] = useState(false), [filter, setFilter] = useState("all"), [limit, setLimit] = useState(50);
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
+  const previewRef = useRef<HTMLDivElement>(null);
   const parsed = book?.sheets?.[sheet] ?? book;
   useEffect(() => { setLimit(50); }, [filter, sheet]);
   async function read(file: File) {
@@ -35,7 +36,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       const saved = settings.remember_column_mapping === false ? undefined : await supplierColumnConfigRepo.get(supplier.id);
       const remembered = mappingFromConfig(saved, result.headers, suggestColumnMapping(result.headers));
       setMapping(remembered);
-      setOptions({ mode: saved?.price_mode ?? (remembered.base && !/unitari/i.test(remembered.price ?? "") ? "quoted" : "unit"), baseRules: saved?.base_rules ?? {} });
+      setOptions({ mode: saved?.price_mode ?? (remembered.base && !isUnitPriceColumn(remembered.price) ? "quoted" : "unit"), baseRules: saved?.base_rules ?? {}, useAlternateForConflicts: saved?.use_alternate_for_conflicts === true, ambiguousCodes: saved?.code_column === remembered.code && saved?.alternate_code_column === remembered.alternateCode ? saved?.ambiguous_primary_codes ?? [] : [] });
       setMoney({ ...emptyMoneyOptions(), numberFormat: saved?.price_number_format ?? "auto", preferOffer: saved?.prefer_offer ?? false });
       setChoices({}); setOmit(false); setBook(result); setSheet(0); setFileName(file.name);
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo abrir el archivo."); }
@@ -55,12 +56,24 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
   const identical = accepted.filter(r => oldByCode.has(r.code) && importFingerprint(oldByCode.get(r.code)!) === importFingerprint(r.item!));
   const changed = accepted.filter(r => oldByCode.has(r.code) && !identical.includes(r));
   const unknownBases = parsed && mapping.base ? [...new Set(parsed.rows.map(r => String(r[mapping.base!] ?? "").trim()))].filter(v => !parsePriceBase(v, {})) : [];
-  const inspection = parsed ? inspectImportMoney(parsed.rows, mapping, money) : null;
-  const ready = mapping.code && mapping.description && mapping.price && counts.accepted > 0 && counts.conflicts === 0 &&
-    (!counts.errors && !rows.some(r => r.status === "omitted") || omit) && !inspection?.needsFormat && !inspection?.unresolved &&
-    (!money.preferOffer || mapping.offerPrice && mapping.offerPrice !== mapping.price);
+  const inspection = parsed ? inspectImportMoney(omit ? accepted.map(r => r.original) : parsed.rows, mapping, money) : null;
+  const blockers = [
+    ...(!mapping.code || !mapping.description || !mapping.price ? ["Elegí las columnas Código principal, Descripción y Precio."] : []),
+    ...(counts.conflicts ? ["Hay " + counts.conflicts + " códigos repetidos con datos distintos. Elegí una versión de cada código o usá los códigos alternativos únicos. La casilla de omitir filas incompletas no resuelve estos conflictos."] : []),
+    ...(counts.errors && !omit || rows.some(r => r.status === "omitted") && !omit ? ["Revisá las filas con errores y marcá la casilla si querés omitirlas."] : []),
+    ...(inspection?.needsFormat ? ["Elegí los separadores de números de esta lista."] : []),
+    ...(inspection?.unresolved ? ["Falta elegir o corregir la moneda de las filas que se van a cargar."] : []),
+    ...(money.preferOffer && (!mapping.offerPrice || mapping.offerPrice === mapping.price) ? ["Elegí una columna de oferta distinta del precio normal."] : []),
+    ...(options.mode === "quoted" && !mapping.base ? ["Elegí la columna Base de cotización."] : []),
+    ...(!counts.accepted ? ["Todavía no hay filas válidas para procesar."] : []),
+  ];
+  const ready = blockers.length === 0;
+  function showConflicts() {
+    setFilter("conflicts"); setLimit(50);
+    previewRef.current?.scrollIntoView({block:"center"}); previewRef.current?.focus();
+  }
   const visible = rows.filter(r => filter === "all" || filter === "problems" && ["error", "conflict", "omitted"].includes(r.status) ||
-    filter === "alternate" && r.item?.code_source === "alternate");
+    filter === "alternate" && r.item?.code_source === "alternate" || filter === "conflicts" && !!r.conflictKey);
   return <div className="space-y-4">
     <h2 className="font-display text-xl">Cargar lista → Verificar importación</h2>
     <label className="block text-sm font-medium">Archivo del proveedor
@@ -78,7 +91,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       <div className="grid gap-3 md:grid-cols-2">{(Object.keys(labels) as (keyof ColumnMapping)[]).map(field =>
         <label key={field} className="text-sm">{labels[field]} {["code", "description", "price"].includes(field) ? "*" : ""}
           <select aria-label={labels[field]} className="mt-1 block w-full rounded border p-2" value={mapping[field] ?? ""}
-            onChange={e => { setMapping({ ...mapping, [field]: e.target.value || undefined }); setChoices({}); setOmit(false); }}>
+            onChange={e => { setMapping({ ...mapping, [field]: e.target.value || undefined }); setChoices({}); setOmit(false); if (field === "code" || field === "alternateCode") setOptions(o => ({...o,ambiguousCodes:[]})); }}>
             <option value="">Sin columna</option>{parsed.headers.map(h => <option key={h} value={h}>{h}</option>)}
           </select>
         </label>)}</div>
@@ -93,12 +106,14 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       </fieldset>
       <label className="block text-sm"><input type="checkbox" checked={money.preferOffer === true} onChange={e => setMoney({ ...money, preferOffer: e.target.checked })}/> Usar oferta válida; si está vacía o en cero, usar precio normal</label>
       <ImportMoneySettings rows={parsed.rows} mapping={mapping} value={money} onChange={setMoney}/>
+      {mapping.alternateCode && <label className="block rounded border p-3 text-sm"><input type="checkbox" aria-label="Usar alternativos para códigos repetidos" checked={options.useAlternateForConflicts === true} onChange={e => setOptions({...options,useAlternateForConflicts:e.target.checked})}/> Usar el código alternativo en códigos principales repetidos<p className="mt-1 text-xs text-steel-600">Conserva las distintas filas cuando cada una tiene un código alternativo propio. Si un alternativo falta o también está repetido con datos distintos, se mantiene el conflicto para revisar. Se recuerda para este proveedor.</p></label>}
       <div className="rounded bg-steel-50 p-3 text-sm" aria-live="polite">
         <b>{parsed.rows.length} filas leídas · {counts.accepted} válidas · {counts.alternate} con código alternativo · {counts.omitted} omitidas · {counts.errors} con errores · {counts.conflicts} códigos en conflicto</b>
+        {counts.conflicts > 0 && <button onClick={showConflicts} className="mt-2 block font-semibold text-amber-600 underline">Revisar {counts.conflicts} códigos en conflicto</button>}
         {existing.length > 0 && <p className="mt-2">{added.length} nuevas · {identical.length} idénticas · {changed.length} modificarían datos existentes</p>}
       </div>
-      <label className="text-sm">Ver <select aria-label="Filtrar vista previa" value={filter} onChange={e => setFilter(e.target.value)} className="border p-1"><option value="all">Todas las filas</option><option value="problems">Problemas y conflictos</option><option value="alternate">Código alternativo</option></select></label>
-      <div className="max-h-[32rem] overflow-auto rounded border">
+      <label className="text-sm">Ver <select aria-label="Filtrar vista previa" value={filter} onChange={e => setFilter(e.target.value)} className="border p-1"><option value="all">Todas las filas</option><option value="problems">Problemas y conflictos</option><option value="alternate">Código alternativo</option><option value="conflicts">Sólo códigos en conflicto</option></select></label>
+      <div ref={previewRef} tabIndex={-1} aria-label="Vista previa de importación" className="max-h-[32rem] overflow-auto rounded border">
         <table className="w-full text-left text-xs"><thead className="sticky top-0 bg-steel-50"><tr>{["Hoja / fila", "Código", "Descripción original", "Precio y cuenta", "Estado / motivo"].map(h => <th key={h} className="p-2">{h}</th>)}</tr></thead>
           <tbody>{visible.slice(0, limit).map(r => {
             const item = r.item, old = oldByCode.get(r.code), approved = changes.filter(c => c.price_list_item_id === old?.id && c.status === "approved");
@@ -116,7 +131,8 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       </div>
       {visible.length > limit && <button className="text-sm underline" onClick={() => setLimit(n => n + 100)}>Mostrar 100 filas más ({visible.length - limit} restantes)</button>}
       {(counts.errors > 0 || rows.some(r => r.status === "omitted")) && <label className="block rounded bg-amber-50 p-3 text-sm"><input type="checkbox" checked={omit} onChange={e => setOmit(e.target.checked)}/> Revisé los problemas y quiero continuar omitiendo esas filas. El informe quedará guardado.</label>}
-      <button disabled={busy || !ready || options.mode === "quoted" && !mapping.base} className="rounded bg-teal-500 px-4 py-2 font-semibold text-white disabled:opacity-40" onClick={async () => {
+      {blockers.length > 0 && <div role="status" aria-label="Pendientes para procesar" className="rounded border border-amber-200 bg-amber-50 p-3 text-sm"><p className="font-semibold">Para habilitar {actionLabel.toLowerCase()}:</p><ul className="mt-2 list-disc space-y-1 pl-5">{blockers.map(message => <li key={message}>{message}</li>)}</ul>{counts.conflicts > 0 && <button onClick={showConflicts} className="mt-2 font-semibold text-teal-600 underline">Ver las filas en conflicto</button>}</div>}
+      <button disabled={busy || !ready} className="rounded bg-teal-500 px-4 py-2 font-semibold text-white disabled:opacity-40" onClick={async () => {
         setBusy(true); setError("");
         try { await onApply({ fileName, rows, mapping, money, options }); } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); } finally { setBusy(false); }
       }}>{busy ? "Procesando…" : actionLabel}</button>

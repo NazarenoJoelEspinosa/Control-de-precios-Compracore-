@@ -4,19 +4,26 @@ import { importCurrency, type ImportMoneyOptions } from "./importMoney";
 import { selectSupplierPrice } from "./priceSelection";
 import type { ParsedFile } from "./fileParsing";
 import type { ColumnMapping } from "./columnMapping";
-import type { Currency, ImportReportRow, PriceListItem, SupplierColumnConfig } from "@/types/database";
+import type { Currency, ImportReportRow, PriceListItem, SourceRow, SupplierColumnConfig } from "@/types/database";
 
 export interface SupplierImportOptions {
+  useAlternateForConflicts?: boolean;
+  ambiguousCodes?: string[];
   mode: "unit" | "quoted";
   baseRules: Record<string, number>;
 }
 export type ImportRow = ImportReportRow & { index: number; item?: PriceListItem; conflictKey?: string };
 export type ConflictChoices = Record<string, number>;
+function sourceCode(row: Record<string, unknown>, column?: string, source?: SourceRow): string {
+  const raw = row[column ?? ""];
+  return String(typeof raw === "number" ? source?.formatted?.[column ?? ""] ?? raw : raw ?? "").trim();
+}
+export function isUnitPriceColumn(column?: string): boolean { return /unitari|por\s+unidad(?:es)?\b/i.test(column ?? ""); }
 export function parsePriceBase(raw: unknown, rules: Record<string, number> = {}): number | null {
   const key = String(raw ?? "").trim();
   const override = rules[key];
   if (override !== undefined) return Number.isFinite(override) && override > 0 ? override : null;
-  if (/^(unidades?|u|un|xu)$/i.test(key)) return 1;
+  if (/^(unidades?|u|un|xu|kilogramos?|kg|metros?|m)$/i.test(key)) return 1;
   const match = key.match(/^UN\.(\d+)$/i);
   if (match) { const n = Number(match[1]); return n > 0 ? n : null; }
   // Bases numéricas sólo son cantidades explícitas, nunca separadores de miles inferidos.
@@ -37,12 +44,11 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
   options: SupplierImportOptions, currency: Currency, choices: ConflictChoices = {}): ImportRow[] {
   const rows: ImportRow[] = parsed.rows.map((row, index) => {
     const source = parsed.sources?.[index] ?? { sheet: parsed.sheetName ?? "Hoja 1", row: parsed.headerRowIndex + index + 2 };
-    const codeText = (column?: string) => {
-      const raw = row[column ?? ""];
-      return String(typeof raw === "number" ? source.formatted?.[column ?? ""] ?? raw : raw ?? "").trim();
-    };
-    const primary = codeText(mapping.code), alternate = codeText(mapping.alternateCode), code = primary || alternate;
+    const primary = sourceCode(row,mapping.code,source), alternate = sourceCode(row,mapping.alternateCode,source);
+    const knownAmbiguous = options.useAlternateForConflicts && options.ambiguousCodes?.includes(primary);
+    const code = knownAmbiguous ? alternate || primary : primary || alternate;
     const result: ImportRow = { source, code, original: row, index, status: "valid", reason: "" };
+    if (knownAmbiguous && !alternate) return { ...result, status: "error", reason: "El código principal " + primary + " ya se confirmó como ambiguo. Falta su código alternativo para conservar la identidad de esta fila." };
     if (!code) return { ...result, status: "omitted", reason: "Sin código principal ni alternativo." };
     try {
       const description = String(row[mapping.description ?? ""] ?? "").trim();
@@ -56,7 +62,7 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       const originalBase = String(row[mapping.base ?? ""] ?? "").trim();
       const quotedBase = mapping.base ? parsePriceBase(originalBase, options.baseRules) : options.mode === "unit" ? 1 : null;
       if (!quotedBase) throw Error(`Base de cotización vacía o desconocida: «${originalBase}». Indicá cuántas unidades cubre.`);
-      if (options.mode === "quoted" && quotedBase > 1 && /unitari/i.test(mapping.price ?? "")) throw Error("La columna elegida indica precio unitario y la base indica varias unidades. Elegí Precio unitario para evitar dividir dos veces.");
+      if (options.mode === "quoted" && quotedBase > 1 && isUnitPriceColumn(mapping.price)) throw Error("La columna elegida indica precio unitario y la base indica varias unidades. Elegí Precio unitario para evitar dividir dos veces.");
       const packed = packaging(description, row[mapping.packaging ?? ""]);
       if (mapping.packaging && String(row[mapping.packaging] ?? "").trim() && !packed) throw Error("Cantidad de embalaje inválida.");
       const quantity = options.mode === "unit" ? 1 : quotedBase;
@@ -67,15 +73,35 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
         source_price_column: selected.column, parsed_price: amount, parse_error: null,
         price_basis: { mode: options.mode, quoted_quantity: quantity, original_base: originalBase,
           packaging_quantity: packed, original_amount: amount, unit_price: amount / quantity },
-        source_row: source, code_source: primary ? "primary" : "alternate",
+        source_row: source, code_source: primary && !knownAmbiguous ? "primary" : "alternate",
         match_state: "not_found", match_level: null, match_score: null, matched_product_id: null,
         raw_data: row, created_at: nowISO(),
       };
-      result.status = primary ? "valid" : "alternate";
-      result.reason = primary ? "" : "Se usa el código alternativo porque el principal está vacío.";
+      result.status = primary && !knownAmbiguous ? "valid" : "alternate";
+      result.reason = knownAmbiguous ? "Se conserva el código alternativo aprendido porque " + primary + " es un código principal ambiguo." : primary ? "" : "Se usa el código alternativo porque el principal está vacío.";
     } catch (e) { result.status = "error"; result.reason = e instanceof Error ? e.message : "Fila inválida"; }
     return result;
   });
+  if (options.useAlternateForConflicts && mapping.alternateCode) {
+    const groups = new Map<string, ImportRow[]>();
+    for (const row of rows) if (row.item) { const group = groups.get(row.code) ?? []; group.push(row); groups.set(row.code, group); }
+    for (const [primaryCode, group] of groups) {
+      if (new Set(group.map(r => importFingerprint(r.item!))).size < 2) continue;
+      const alternatives = group.map(r => {
+        const raw = r.original[mapping.alternateCode!];
+        return String(typeof raw === "number" ? r.source.formatted?.[mapping.alternateCode!] ?? raw : raw ?? "").trim();
+      });
+      if (alternatives.some(code => !code)) continue;
+      // Un alternativo compartido por dos versiones distintas no resuelve el conflicto.
+      const meanings = new Map<string, Set<string>>();
+      group.forEach((r,index) => { const set = meanings.get(alternatives[index]) ?? new Set<string>(); set.add(importFingerprint(r.item!)); meanings.set(alternatives[index],set); });
+      if ([...meanings.values()].some(set => set.size > 1)) continue;
+      group.forEach((row,index) => {
+        row.code = alternatives[index]; row.item!.supplier_code = row.code; row.item!.code_source = "alternate";
+        row.status = "alternate"; row.reason = "El código principal " + primaryCode + " se repite con datos distintos; se conserva esta fila con su código alternativo " + row.code + ".";
+      });
+    }
+  }
   const byCode = new Map<string, ImportRow[]>();
   for (const row of rows) if (row.item) { const group = byCode.get(row.code) ?? []; group.push(row); byCode.set(row.code, group); }
   for (const [code, group] of byCode) {
@@ -127,11 +153,13 @@ export async function persistSupplierImport(supplierId: string, fileName: string
     const id = newId();
     await tx.objectStore("priceLists").put({ id, supplier_id: supplierId, file_name: fileName, row_count: accepted.length,
       status: "mapped", created_at: nowISO(), import_report: importReport(rows),
-      column_mapping: { ...mapping, number_format: money.numberFormat, price_mode: options.mode, price_selection: money.preferOffer ? "offer_when_available" : "normal" } as Record<string, string> });
+      column_mapping: { ...mapping, number_format: money.numberFormat, price_mode: options.mode, price_selection: money.preferOffer ? "offer_when_available" : "normal", duplicate_code_selection: options.useAlternateForConflicts ? "alternate_when_unique" : "review" } as Record<string, string> });
     for (const row of accepted) await tx.objectStore("priceListItems").put({ ...row.item!, price_list_id: id });
     const old = (await tx.objectStore("supplierColumnConfig").index("bySupplier").getAll(supplierId))[0];
+    const ambiguousCodes = [...new Set([...(old?.code_column === mapping.code && old?.alternate_code_column === mapping.alternateCode ? old?.ambiguous_primary_codes ?? [] : []), ...(options.ambiguousCodes ?? []),
+      ...(options.useAlternateForConflicts ? accepted.filter(r => r.item?.code_source === "alternate").map(r => sourceCode(r.original,mapping.code,r.source)).filter(Boolean) : [])])];
     await tx.objectStore("supplierColumnConfig").put({ ...old, id: old?.id ?? newId(), supplier_id: supplierId,
-      code_column: mapping.code ?? null, alternate_code_column: mapping.alternateCode ?? null,
+      code_column: mapping.code ?? null, alternate_code_column: mapping.alternateCode ?? null, use_alternate_for_conflicts: options.useAlternateForConflicts === true, ambiguous_primary_codes: ambiguousCodes,
       description_column: mapping.description ?? null, price_column: mapping.price ?? null, offer_price_column: mapping.offerPrice ?? null,
       unit_column: mapping.unit ?? null, currency_column: mapping.currency ?? null, brand_column: mapping.brand ?? null, ean_column: mapping.ean ?? null,
       base_column: mapping.base ?? null, packaging_column: mapping.packaging ?? null, price_mode: options.mode, base_rules: options.baseRules,
