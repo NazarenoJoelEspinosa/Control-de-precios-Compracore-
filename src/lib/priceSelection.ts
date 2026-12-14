@@ -7,7 +7,7 @@ export function selectSupplierPrice(row: Record<string, unknown>, mapping: Colum
   if (!preferOffer) return normal;
   const fallbackNormal = () => {
     try {
-      if (parseDecimal(normal.raw, format) <= 0) throw new Error("debe ser mayor que cero");
+      if (parseDecimal(normal.raw, format, false) <= 0) throw new Error("debe ser mayor que cero");
       return normal;
     } catch (error) { return { ...normal, error: `Precio normal inválido: ${error instanceof Error ? error.message : String(normal.raw)}` }; }
   };
@@ -16,7 +16,7 @@ export function selectSupplierPrice(row: Record<string, unknown>, mapping: Colum
   if (offer === null || offer === undefined || String(offer).trim() === "") return fallbackNormal();
   const selected = { raw: offer, source: "offer" as const, column: mapping.offerPrice, error: null as string | null };
   try {
-    const price = parseDecimal(offer, format);
+    const price = parseDecimal(offer, format, false);
     if (price === 0) return fallbackNormal();
     if (price < 0) return { ...selected, error: "Precio de oferta negativo: revisá esta fila." };
     return selected;

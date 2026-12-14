@@ -17,6 +17,7 @@ export default function PresentationConversionEditor({ session, item, onResolved
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   function quantity(description: string, unit: string) {
+    if (description === item.supplier_description && unit === item.supplier_unit && item.price_basis) return String(item.price_basis.quoted_quantity);
     const explicitUnit = extractPresentation("", unit).count;
     const packs = [...description.matchAll(/\bx\s*(\d{1,5})\b/gi)];
     const lastPack = packs.length ? Number(packs[packs.length - 1][1]) : null;
@@ -34,7 +35,7 @@ export default function PresentationConversionEditor({ session, item, onResolved
         const matched = active.find(p => p.id === item.matched_product_id);
         const suggested = matched ? active.filter(p => p.code === matched.code)
           : item.match_state === "presentation_diff" ? active.filter(p => item.candidate_product_ids?.includes(p.id)) : [];
-        const initialEntries = conversions.length ? conversions.map(c => ({ productId: c.product_id, supplierQuantity: String(c.supplier_quantity), ownQuantity: String(c.own_quantity) })) : suggested.map(p => ({ productId: p.id, supplierQuantity: quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(p.description, p.unit) }));
+        const initialEntries = conversions.length ? conversions.map(c => ({ productId: c.product_id, supplierQuantity: String(item.price_basis?.quoted_quantity ?? c.supplier_quantity), ownQuantity: String(c.own_quantity) })) : suggested.map(p => ({ productId: p.id, supplierQuantity: quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(p.description, p.unit) }));
         const preferred = active.find(p => p.id === preferredProductId);
         if (preferred && !initialEntries.some(e => e.productId === preferred.id)) initialEntries.push({ productId: preferred.id, supplierQuantity: initialEntries[0]?.supplierQuantity ?? quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(preferred.description, preferred.unit) });
         setEntries(initialEntries);

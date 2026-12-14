@@ -40,7 +40,7 @@ export function inspectImportMoney(rows: Record<string, unknown>[], mapping: Col
   const conflicts = new Set<string>();
   let ambiguous = false;
   for (const row of rows) {
-    if (!String(row[mapping.code ?? ""] ?? "").trim()) continue;
+    if (!String(row[mapping.code ?? ""] ?? "").trim() && !String(row[mapping.alternateCode ?? ""] ?? "").trim()) continue;
     const selection = selectSupplierPrice(row, mapping, options.preferOffer, options.numberFormat);
     const price = selection.raw, currency = row[mapping.currency ?? ""];
     const detected = parsePriceCurrency(price, currency, "ARS");

@@ -1,100 +1,116 @@
-import { useEffect, useMemo, useState } from "react";
-import { selectCatalogCandidates } from "@/lib/catalogMatching";
-import { confirmMatch } from "@/lib/reviewActions";
-import { settingsRepo } from "@/lib/db";
-import { formatPrice, extractPresentation, normalizeCodeForMatch } from "@/lib/normalize";
-import { sameCodeWithoutPrefix } from "@/lib/codePrefixes";
-import PresentationConversionEditor from "@/components/PresentationConversionEditor";
-import type { ComparisonSession, DiscontinuedCode, Equivalence, PriceListItem, Product } from "@/types/database";
-
-export default function CatalogIdentificationReview({ session, products, items, equivalences, discontinued, ignoreEtPrefix = false, initialProductId, onRefresh, onClose }: {
-  session: ComparisonSession; products: Product[]; items: PriceListItem[]; equivalences: Equivalence[];
-  discontinued: DiscontinuedCode[]; ignoreEtPrefix?: boolean; initialProductId?: string;
-  onRefresh: () => Promise<void>; onClose: () => void;
+import { useEffect, useMemo, useRef, useState } from "react";
+import { suppliersRepo } from "@/lib/db";
+import { comparePiece, groupPieces, ownPresentationQuantity } from "@/lib/pieceIdentity";
+import { savePieceLinks } from "@/lib/pieceLinks";
+import { convertPresentationPrice } from "@/lib/presentationConversions";
+import { formatPrice } from "@/lib/normalize";
+import FamilyBatchReview from "./FamilyBatchReview";
+import type { ComparisonSession, DiscontinuedCode, Equivalence, PriceListItem, Product, Supplier } from "@/types/database";
+type Progress = { activeId: string; deferred: string[]; filter: string; catalogQuery: string; queries: Record<string, string> };
+export default function CatalogIdentificationReview({ session, products, items, initialProductId, onRefresh, onClose }: {
+  session: ComparisonSession; products: Product[]; items: PriceListItem[]; equivalences: Equivalence[]; discontinued: DiscontinuedCode[];
+  ignoreEtPrefix?: boolean; initialProductId?: string; onRefresh: () => Promise<void>; onClose: () => void;
 }) {
-  const key = `pricecore:catalog-identification:${session.id}`;
-  const [progress, setProgress] = useState<{ activeId: string; deferred: string[] }>(() => {
-    try { const p = JSON.parse(localStorage.getItem(key) ?? "null"); return { activeId: initialProductId ?? (typeof p?.activeId === "string" ? p.activeId : ""), deferred: Array.isArray(p?.deferred) ? p.deferred.filter((x: unknown) => typeof x === "string") : [] }; }
-    catch { return { activeId: initialProductId ?? "", deferred: [] }; }
+  const storageKey = "pricecore:piece-review:" + session.id;
+  const [progress, setProgress] = useState<Progress>(() => {
+    try { const p = JSON.parse(localStorage.getItem(storageKey) ?? "null"); return { activeId: initialProductId ?? p?.activeId ?? "", deferred: Array.isArray(p?.deferred) ? p.deferred.filter((x: unknown) => typeof x === "string") : [], filter: initialProductId ? "all" : p?.filter ?? "pending", catalogQuery: p?.catalogQuery ?? "", queries: p?.queries ?? {} }; }
+    catch { return { activeId: initialProductId ?? "", deferred: [], filter: initialProductId ? "all" : "pending", catalogQuery: "", queries: {} }; }
   });
-  const [query, setQuery] = useState("");
-  const [catalogQuery, setCatalogQuery] = useState("");
-  const [showDeferred, setShowDeferred] = useState(() => progress.deferred.includes(progress.activeId));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [suggestions, setSuggestions] = useState(session.catalog_candidates ?? {});
-  const [loading, setLoading] = useState(false);
-  const [teaching, setTeaching] = useState<PriceListItem | null>(null);
-  const [limit, setLimit] = useState(20);
-  const visible = products.filter(p => progress.deferred.includes(p.id) === showDeferred && `${p.code} ${p.description}`.toLowerCase().includes(catalogQuery.toLowerCase().trim()));
-  const active = visible.find(p => p.id === progress.activeId) ?? visible[0];
-  const index = visible.findIndex(p => p.id === active?.id);
-  useEffect(() => { try { localStorage.setItem(key, JSON.stringify(progress)); } catch { /* La revisión sigue disponible. */ } }, [key, progress]);
-  useEffect(() => { setQuery(""); setLimit(20); setTeaching(null); setError(""); }, [active?.id]);
-  useEffect(() => {
-    let cancelled = false;
-    let worker: Worker | undefined;
-    if (!products.length) return;
-    setLoading(true);
-    settingsRepo.get().then(settings => {
-      if (cancelled) return;
-      const payload = { mode: "candidates", products, items, equivalences, discontinued: new Set(discontinued.map(d => d.supplier_code)), options: {
-        ignorePrefix: ignoreEtPrefix, maxCandidates: settings.max_candidates ?? 250, safeMin: settings.safe_min, reviewMin: settings.review_min,
-        enableDescription: settings.enable_description !== false, enableCodeFamily: settings.enable_code_family !== false,
-      } };
-      if (typeof Worker === "undefined") { setSuggestions(selectCatalogCandidates(products, items, equivalences, payload.discontinued, payload.options).candidatesByProduct); setLoading(false); return; }
-      worker = new Worker(new URL("../../lib/matching.worker.ts", import.meta.url), { type: "module" });
-      worker.onmessage = e => { if (!cancelled) { setSuggestions(e.data.candidatesByProduct); setLoading(false); } worker?.terminate(); };
-      worker.onerror = () => { if (!cancelled) { setLoading(false); setError("No se pudieron calcular las sugerencias. Podés buscar manualmente en la lista del proveedor."); } worker?.terminate(); };
-      worker.postMessage(payload);
-    }).catch(e => { if (!cancelled) { setError(e.message); setLoading(false); } });
-    return () => { cancelled = true; worker?.terminate(); };
-  }, [products, items, equivalences, discontinued, ignoreEtPrefix]);
+  const [supplier, setSupplier] = useState<Supplier | null>(null), [family, setFamily] = useState(false);
+  const [candidate, setCandidate] = useState<PriceListItem | null>(null), [quantity, setQuantity] = useState<Record<string, string>>({});
+  const [supplierQuantity, setSupplierQuantity] = useState("1"), [confirmed, setConfirmed] = useState(false);
+  const [exception, setException] = useState(false), [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), [limit, setLimit] = useState(20);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const linkedIds = new Set(items.filter(i => i.match_state === "safe" && (!i.price_basis || i.matched_presentations?.length)).flatMap(i => i.matched_presentations?.map(c => c.product_id) ?? [i.matched_product_id]));
+  const groups = useMemo(() => groupPieces(products), [products]);
+  const pending = groups.filter(g => g.some(p => !linkedIds.has(p.id)));
+  const visible = groups.filter(g => {
+    const deferred = progress.deferred.includes(g[0].id);
+    return (progress.filter === "all" || progress.filter === "deferred" && deferred || progress.filter === "pending" && !deferred && g.some(p => !linkedIds.has(p.id))) &&
+      g.some(p => (p.code + " " + p.description).toLowerCase().includes(progress.catalogQuery.toLowerCase().trim()));
+  });
+  const active = visible.find(g => g.some(p => p.id === progress.activeId)) ?? visible[0];
+  const activeId = active?.[0].id ?? "", query = progress.queries[activeId] ?? "";
+  useEffect(() => { void suppliersRepo.get(session.supplier_id).then(s => setSupplier(s ?? null)); }, [session.supplier_id, items]);
+  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(progress)); } catch { /* La revisión sigue disponible. */ } }, [progress, storageKey]);
+  useEffect(() => { setCandidate(null); setConfirmed(false); setException(false); setReason(""); setError(""); setLimit(20); searchRef.current?.focus(); }, [activeId]);
   const candidates = useMemo(() => {
     if (!active) return [];
     const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const ids = suggestions[active.id] ?? [];
-    const rejected = new Set(equivalences.filter(e => e.product_id === active.id && e.decision === "rejected").map(e => e.supplier_code));
-    const excluded = new Set(discontinued.map(d => d.supplier_code));
-    return items.filter(item => !excluded.has(item.supplier_code) && !rejected.has(item.supplier_code) && (terms.length
-      ? terms.every(term => `${item.supplier_code} ${item.supplier_description}`.toLowerCase().includes(term)) || normalizeCodeForMatch(query) === normalizeCodeForMatch(item.supplier_code) || (ignoreEtPrefix && sameCodeWithoutPrefix(query, item.supplier_code))
-      : ids.includes(item.id))).sort((a, b) => (ids.indexOf(a.id) < 0 ? Infinity : ids.indexOf(a.id)) - (ids.indexOf(b.id) < 0 ? Infinity : ids.indexOf(b.id)) || a.supplier_description.localeCompare(b.supplier_description));
-  }, [active, items, equivalences, discontinued, query, suggestions, ignoreEtPrefix]);
-  function move(delta: number) { if (!busy && visible[index + delta]) setProgress(p => ({ ...p, activeId: visible[index + delta].id })); }
-  function needsQuantities(item: PriceListItem) {
-    if (!active) return false;
-    const ids = item.matched_presentations?.map(c => c.product_id) ?? (item.match_state === "safe" && item.matched_product_id ? [item.matched_product_id] : []);
-    if (ids.some(id => id !== active.id)) return true;
-    const own = extractPresentation(active.description, active.unit), incoming = extractPresentation(item.supplier_description, item.supplier_unit);
-    return own.count !== null && incoming.count !== null && own.count !== incoming.count;
+    const ownTerms = active[0].description.toLowerCase().split(/\W+/).filter(w => w.length > 3);
+    return items.filter(i => i.match_state !== "discontinued" && (!terms.length || terms.every(t => (i.supplier_code + " " + i.supplier_description).toLowerCase().includes(t))))
+      .map(item => { const check = comparePiece(active[0], item, supplier?.family_equivalences); return { item, check,
+        rank: (check.compatible ? 200 : 0) + (active.some(p => p.code === item.supplier_code) ? 100 : 0) + ownTerms.filter(t => item.supplier_description.toLowerCase().includes(t)).length * 5 - check.differences.length * 20 }; })
+      .filter(r => terms.length || r.rank > 0).sort((a, b) => b.rank - a.rank);
+  }, [active, items, query, supplier]);
+  const check = active && candidate ? comparePiece(active[0], candidate, supplier?.family_equivalences) : null;
+  const currentLinks = active ? items.filter(i => i.match_state === "safe" && (i.matched_presentations?.some(c => active.some(p => p.id === c.product_id)) || active.some(p => p.id === i.matched_product_id))) : [];
+  const replacing = !!candidate && currentLinks.some(i => i.id !== candidate.id);
+  const quantitiesValid = !!candidate && Number(supplierQuantity) > 0 && Number.isFinite(Number(supplierQuantity)) && active?.every(p => Number(quantity[p.id]) > 0 && Number.isFinite(Number(quantity[p.id])));
+  function choose(item: PriceListItem) {
+    setCandidate(item); setConfirmed(false); setException(false); setReason(""); setError("");
+    setSupplierQuantity(String(item.price_basis?.quoted_quantity ?? item.matched_presentations?.[0]?.supplier_quantity ?? 1));
+    setQuantity(Object.fromEntries((active ?? []).map(p => [p.id, String(item.matched_presentations?.find(c => c.product_id === p.id)?.own_quantity ?? ownPresentationQuantity(p) ?? "")])));
   }
-  async function linked(item: PriceListItem) {
-    if (!active || busy) return;
-    if (needsQuantities(item)) { setTeaching(item); return; }
+  function next(defer = false) {
+    const index = visible.findIndex(g => g[0].id === activeId), nextGroup = visible[index + 1] ?? visible[0];
+    setProgress(p => ({ ...p, activeId: nextGroup?.[0].id ?? "", deferred: defer ? [...new Set([...p.deferred, activeId])] : p.deferred.filter(id => id !== activeId) }));
+    setCandidate(null); setConfirmed(false);
+  }
+  async function save() {
+    if (!candidate || !active || !confirmed || busy) return;
     setBusy(true); setError("");
-    try { await confirmMatch(session, item, active.id); setProgress(p => ({ ...p, activeId: (visible[index + 1] ?? visible[index - 1])?.id ?? "" })); await onRefresh(); }
-    catch (e) { setError(e instanceof Error ? e.message : "No se pudo vincular."); }
+    try {
+      await savePieceLinks(session, [{ itemId: candidate.id, conversions: active.map(p => ({ product_id: p.id, supplier_quantity: Number(supplierQuantity), own_quantity: Number(quantity[p.id]) })), exceptionReason: exception ? reason : undefined }]);
+      next(); await onRefresh();
+    } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
     finally { setBusy(false); }
   }
-  return <section className="panel overflow-hidden" aria-label="Identificar mis artículos">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-steel-50 p-4"><div><h2 className="font-display text-lg font-semibold">Mis artículos → lista del proveedor</h2><p className="mt-1 text-xs text-steel-600">{products.length} {products.length === 1 ? "artículo propio pendiente" : "artículos propios pendientes"}. Elegí el equivalente del proveedor para cada uno; sus artículos que no vendés quedan fuera de esta cola.</p></div><button disabled={busy} className="text-sm text-teal-600" onClick={onClose}>Volver a resultados</button></div>
-    {error && <p role="alert" className="p-3 text-sm text-danger-500">{error}</p>}
-    <div className="grid md:h-[70vh] md:min-h-[450px] md:grid-cols-[minmax(220px,2fr)_minmax(0,3fr)]">
-      <div className="flex min-h-0 flex-col border-r"><div className="space-y-2 border-b p-3"><input aria-label="Buscar en mis artículos" value={catalogQuery} disabled={busy} onChange={e => setCatalogQuery(e.target.value)} placeholder="Buscar en mi catálogo…" className="field-control w-full"/><div className="flex gap-2">{[false, true].map(value => <button key={String(value)} disabled={busy} aria-pressed={showDeferred === value} onClick={() => setShowDeferred(value)} className={`rounded px-2 py-1 text-xs ${showDeferred === value ? "bg-teal-500 text-white" : "bg-steel-50"}`}>{value ? "Para después" : "Pendientes"} · {products.filter(p => progress.deferred.includes(p.id) === value).length}</button>)}</div></div>
-        <div className="max-h-60 min-h-0 flex-1 overflow-y-auto md:max-h-none">{visible.map(p => <button key={p.id} disabled={busy} aria-current={active?.id === p.id ? "true" : undefined} onClick={() => setProgress(state => ({ ...state, activeId: p.id }))} className={`block w-full border-b p-3 text-left ${active?.id === p.id ? "border-l-4 border-l-teal-500 bg-teal-50" : "hover:bg-steel-50"}`}><span className="block text-sm font-semibold">{p.description}</span><span className="mono-num text-xs text-steel-600">Mi código: {p.code} · {formatPrice(p.current_price, p.currency)}</span></button>)}{!visible.length && <p className="p-4 text-sm">{products.length ? "Sin artículos en este filtro. Revisá los que dejaste para después." : "Todos tus artículos quedaron identificados."}</p>}</div>
-      </div>
-      <div className="min-h-0 min-w-0 overflow-y-auto p-4">{active && <>
-        <div className="mb-3 flex flex-wrap gap-2"><span className="mr-auto text-xs">Mi artículo {index + 1} de {visible.length}</span><button disabled={busy || index <= 0} onClick={() => move(-1)} className="field-control">Anterior</button><button disabled={busy || index >= visible.length - 1} onClick={() => move(1)} className="field-control">Siguiente</button></div>
-        <div className="mb-4 rounded bg-teal-50 p-3"><p className="eyebrow">Mi artículo</p><h3 className="mt-1 font-semibold">{active.description}</h3><p className="mono-num text-xs">{active.code} · {active.unit} · {formatPrice(active.current_price, active.currency)}</p></div>
-        {teaching ? <><p className="mb-3 text-sm font-semibold">Equivalente del proveedor: {teaching.supplier_description}</p><PresentationConversionEditor key={`${active.id}:${teaching.id}`} session={session} item={teaching} preferredProductId={active.id} onBusyChange={setBusy} onResolved={async () => { setTeaching(null); setProgress(p => ({ ...p, activeId: (visible[index + 1] ?? visible[index - 1])?.id ?? "" })); await onRefresh(); }}/><button disabled={busy} onClick={() => setTeaching(null)} className="mt-3 text-sm text-teal-600">Elegir otro producto del proveedor</button></> : <>
-          <label className="block text-sm font-semibold">Buscar en la lista del proveedor<input aria-label="Buscar en la lista del proveedor" disabled={busy} value={query} onChange={e => { setQuery(e.target.value); setLimit(20); }} placeholder="Código o descripción del proveedor…" className="field-control mt-2 w-full"/></label>
-          <p className="my-3 text-xs text-steel-600">{loading ? "Buscando candidatos para tus artículos…" : query.trim() ? `${candidates.length} resultados en la lista del proveedor` : `${candidates.length} candidatos para este artículo tuyo`}</p>
-          <div className="space-y-2">{candidates.slice(0, limit).map(item => <div key={item.id} className="rounded border border-steel-200 p-3"><p className="text-sm font-semibold">{item.supplier_description}</p><p className="mono-num my-2 text-xs text-steel-600">Código proveedor: {item.supplier_code} · {item.parsed_price !== null ? formatPrice(item.parsed_price, item.supplier_currency ?? active.currency) : item.raw_price}</p><div className="flex flex-wrap gap-2"><button disabled={busy || loading} onClick={() => void linked(item)} className="rounded bg-teal-500 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{needsQuantities(item) ? "Confirmar cantidades" : "Vincular y seguir"}</button><button disabled={busy} onClick={() => setTeaching(item)} className="text-xs text-teal-600">Cantidades / varias presentaciones</button></div></div>)}</div>
-          {!loading && !candidates.length && <p className="rounded bg-steel-50 p-3 text-sm">No encontramos un equivalente para tu artículo. Probá una búsqueda en la lista del proveedor o dejalo pendiente para después.</p>}
-          {candidates.length > limit && <button className="field-control mt-3" onClick={() => setLimit(n => n + 20)}>Mostrar más candidatos</button>}
-        </>}
-        <button disabled={busy} onClick={() => { const id = active.id; const next = visible[index + 1] ?? visible[index - 1]; setProgress(p => ({ activeId: next?.id ?? "", deferred: showDeferred ? p.deferred.filter(x => x !== id) : [...new Set([...p.deferred, id])] })); }} className="field-control mt-4 w-full">{showDeferred ? "Volver a pendientes" : "No lo encontré / dejar para después"}</button>
-      </>}</div>
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={onClose} className="text-sm underline">← Volver a precios</button><span className="text-sm">{pending.length} piezas pendientes · {pending.reduce((n, g) => n + g.filter(p => !linkedIds.has(p.id)).length, 0)} presentaciones · {progress.deferred.length} para después</span><button aria-pressed={family} onClick={() => setFamily(!family)} className="rounded border px-3 py-2 text-sm">Revisar por familia</button></div>
+    <p className="text-sm text-steel-600">Identificar artículo → Confirmar cantidades → Aprobar precio (en resultados)</p>
+    {family && supplier && <FamilyBatchReview supplier={supplier} session={session} products={products} items={items} onSaved={onRefresh} onIndividual={id => { setFamily(false); setProgress(p => ({ ...p, activeId: id, filter: "all", catalogQuery: "" })); }}/>}
+    <div className="grid items-start gap-4 lg:grid-cols-[17rem_1fr]">
+      <aside className="panel space-y-3 p-3">
+        <label className="block text-xs">Mis artículos<input aria-label="Filtrar mis artículos" className="mt-1 w-full rounded border p-2" value={progress.catalogQuery} onChange={e => setProgress(p => ({ ...p, catalogQuery: e.target.value }))}/></label>
+        <select aria-label="Estado de las piezas" className="w-full rounded border p-2 text-sm" value={progress.filter} onChange={e => setProgress(p => ({ ...p, filter: e.target.value }))}><option value="pending">Pendientes</option><option value="deferred">Para después</option><option value="all">Todas / reemplazar vínculo</option></select>
+        <div className="max-h-[65vh] overflow-auto">{visible.map(g => <button disabled={busy} key={g[0].id} aria-current={g[0].id === activeId} onClick={() => setProgress(p => ({ ...p, activeId: g[0].id }))} className={"mb-1 block w-full rounded p-2 text-left text-xs " + (g[0].id === activeId ? "bg-teal-50 ring-1 ring-teal-500" : "bg-steel-50")}><b>{g.map(p => p.code).join(" / ")}</b><p>{g[0].description}</p><span>{g.length} presentación(es)</span></button>)}</div>
+      </aside>
+      {active ? <section className="panel space-y-4 p-4">
+        <div className="grid gap-4 md:grid-cols-2">
+          <div><h2 className="font-display text-lg">Mi artículo</h2>{active.map(p => <div key={p.id} className="mt-2 rounded bg-steel-50 p-2 text-sm"><b className="font-mono">{p.code}</b><p>{p.description}</p><p>{p.unit || "Cantidad por confirmar"} · {formatPrice(p.current_price, p.currency)}</p></div>)}</div>
+          <div><h2 className="font-display text-lg">Proveedor</h2>{candidate ? <div className="mt-2 rounded bg-teal-50 p-2 text-sm"><b className="font-mono">{candidate.supplier_code}</b><p>{candidate.supplier_description}</p><p>Importe de origen: {candidate.raw_price}</p></div> : <p className="mt-2 text-sm text-steel-600">Elegí un candidato para comparar.</p>}</div>
+        </div>
+        {!!currentLinks.length && <div className="rounded border p-3 text-sm"><b>Vínculo actual</b>{currentLinks.map(i => <p key={i.id}>{i.supplier_code} · {i.supplier_description}<br/>Presentaciones: {active.filter(p => i.matched_product_id === p.id || i.matched_presentations?.some(c => c.product_id === p.id)).map(p => p.code).join(", ")}</p>)}{replacing && <p className="mt-2 font-semibold">Nuevo vínculo: {candidate!.supplier_code}. Presentaciones afectadas: {active.map(p => p.code).join(", ")}. Podés deshacer desde la barra superior.</p>}</div>}
+        {check && <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Atributo</th><th>Mi artículo</th><th>Proveedor</th></tr></thead><tbody>
+          {([["type", "Tipo"], ["head", "Cabeza"], ["diameter", "Diámetro (mm)"], ["length", "Largo (mm)"], ["finish", "Acabado"], ["material", "Material"], ["thread", "Rosca"]] as const).map(([key, label]) => <tr key={key} className={"border-t " + (check.differences.some(d => d.startsWith(label.split(" ")[0] + ":")) ? "bg-danger-50 font-semibold text-danger-500" : "")}><td className="p-2">{label}</td><td className="p-2">{check.own[key] ?? "Sin informar"}</td><td className="p-2">{check.supplier[key] ?? "Sin informar"}</td></tr>)}
+        </tbody></table>{!!check.missing.length && <p className="mt-2 text-sm text-amber-600">Falta verificar: {check.missing.join(", ")}. Revisá las descripciones originales.</p>}</div>}
+        <label className="block text-sm">Buscar en la lista del proveedor<input ref={searchRef} aria-label="Buscar proveedor por código o descripción" className="mt-1 w-full rounded border p-2" value={query} onChange={e => { setProgress(p => ({ ...p, queries: { ...p.queries, [activeId]: e.target.value } })); setLimit(20); }}/></label>
+        <div className="max-h-64 space-y-2 overflow-auto">{candidates.slice(0, limit).map(({ item, check: c }) => <div key={item.id} className="rounded border p-2 text-sm"><b>{item.supplier_code}</b> · {item.supplier_description}<p className="mt-1 font-semibold">{c.supplier.measures || "Medidas sin interpretar"}{c.supplier.head ? " · " + c.supplier.head : ""}</p>
+          {!!c.differences.length && <p className="text-danger-500">{c.differences.join(" · ")}</p>}
+          {!!c.missing.length && <p className="text-xs text-amber-600">Falta: {c.missing.join(", ")}</p>}
+          <button disabled={busy} className="mt-2 rounded border px-3 py-1 font-semibold text-teal-600" onClick={() => choose(item)}>Identificar artículo: {item.supplier_code}</button>
+        </div>)}</div>
+        {candidates.length > limit && <button className="text-sm underline" onClick={() => setLimit(n => n + 20)}>Ver 20 candidatos más</button>}
+        {candidate && <form className="space-y-3 rounded border border-teal-500 p-3" onSubmit={e => { e.preventDefault(); return save(); }}>
+          <h3 className="font-semibold">Confirmar cantidades de la pieza</h3>
+          <p className="text-xs">Embalaje informado: {candidate.price_basis?.packaging_quantity ?? "sin informar"}. No determina la base del precio.</p>
+          <label className="block text-sm">Unidades que cubre el precio del proveedor<input aria-label="Base del precio proveedor" type="number" min="0" step="any" disabled={!!candidate.price_basis || busy} className="ml-2 w-28 rounded border p-2" value={supplierQuantity} onChange={e => { setSupplierQuantity(e.target.value); setConfirmed(false); }}/></label>
+          {active.map(p => { let preview: number | null = null; try { if (candidate.parsed_price !== null && Number(quantity[p.id]) > 0) preview = convertPresentationPrice(candidate.parsed_price, Number(supplierQuantity), Number(quantity[p.id])); } catch { /* incompleto */ }
+            return <label key={p.id} className="block rounded bg-teal-50 p-2 text-sm"><b>{p.code}</b> · Mi presentación
+              <input aria-label={"Cantidad propia " + p.code} type="number" min="0" step="any" disabled={busy} className="ml-2 w-28 rounded border p-2" value={quantity[p.id] ?? ""} onChange={e => { setQuantity(q => ({ ...q, [p.id]: e.target.value })); setConfirmed(false); }}/>
+              <p className="mt-1">{candidate.raw_price} ÷ {supplierQuantity} × {quantity[p.id] || "?"} = <b>{preview === null ? "Completá cantidades" : formatPrice(preview, p.currency)}</b></p>
+            </label>;
+          })}
+          {!!check?.differences.length && <div className="rounded bg-amber-50 p-3 text-sm"><p className="font-semibold">Diferencias: {check.differences.join(" · ")}</p><label><input type="checkbox" checked={exception} onChange={e => setException(e.target.checked)}/> Usar excepción manual para estas diferencias</label>{exception && <label className="mt-2 block">Motivo de la excepción<input aria-label="Motivo de excepción manual" className="mt-1 w-full border p-2" value={reason} onChange={e => setReason(e.target.value)}/></label>}</div>}
+          <button type="button" disabled={busy || !quantitiesValid} className="rounded border px-3 py-2 text-sm disabled:opacity-40" onClick={() => setConfirmed(true)}>{confirmed ? "Cantidades confirmadas ✓" : "Confirmar cantidades"}</button>
+          <button type="submit" disabled={busy || !confirmed || !quantitiesValid || !!check?.differences.length && (!exception || reason.trim().length < 5)} className="ml-2 rounded bg-teal-500 px-3 py-2 font-semibold text-white disabled:opacity-40">{busy ? "Guardando…" : replacing ? "Reemplazar vínculo y seguir" : "Guardar vínculo y seguir"}</button>
+          <p className="text-xs text-steel-600">Guardar deja los precios pendientes. La aprobación se hace desde resultados.</p>
+        </form>}
+        {error && <p role="alert" className="text-danger-500">{error}</p>}
+        <button disabled={busy} onClick={() => next(true)} className="text-sm underline">Dejar para después y seguir</button>
+      </section> : <section className="panel p-5"><p>No quedan piezas en este filtro.</p><button className="mt-2 underline" onClick={() => setProgress(p => ({ ...p, filter: "deferred" }))}>Retomar las que dejé para después</button></section>}
     </div>
-  </section>;
+  </div>;
 }

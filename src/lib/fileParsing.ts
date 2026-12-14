@@ -1,67 +1,59 @@
 import Papa from "papaparse";
-
+import type { SourceRow } from "@/types/database";
 export interface ParsedFile {
   headers: string[];
   rows: Record<string, unknown>[];
   headerRowIndex: number;
+  sources?: SourceRow[];
+  sheetName?: string;
+  sheets?: Omit<ParsedFile, "sheets">[];
 }
-
-/**
- * Lee un XLSX/XLS/CSV y devuelve headers + filas como objetos.
- * Detecta automáticamente la fila de encabezado buscando la primera fila
- * con al menos 2 celdas de texto no vacías (evita romperse con títulos o
- * filas de metadata arriba del header real, un caso real visto en listas
- * de proveedores).
- */
 export async function parseSpreadsheetFile(file: File): Promise<ParsedFile> {
-  const isCsv = file.name.toLowerCase().endsWith(".csv");
-  if (isCsv) {
-    return parseCsv(file);
+  if (file.name.toLowerCase().endsWith(".csv")) {
+    const result = Papa.parse<string[]>(await file.text(), { skipEmptyLines: false, dynamicTyping: false });
+    const matrix = result.data;
+    const parsed = fromMatrix(matrix, file.name);
+    return { ...parsed, sheets: [parsed] };
   }
-  return parseXlsx(file);
-}
-
-async function parseXlsx(file: File): Promise<ParsedFile> {
   const XLSX = await import("xlsx");
-  const buffer = await file.arrayBuffer();
-  const workbook = XLSX.read(buffer, { type: "array" });
-  const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  const matrix: unknown[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
-
-  const headerRowIndex = findHeaderRow(matrix);
-  const headers = (matrix[headerRowIndex] ?? []).map((h) => String(h ?? "").trim());
-  const rows: Record<string, unknown>[] = [];
-
-  for (let i = headerRowIndex + 1; i < matrix.length; i++) {
-    const rowArr = matrix[i];
-    if (!rowArr || rowArr.every((c) => c === "" || c === null || c === undefined)) continue;
-    const obj: Record<string, unknown> = {};
-    headers.forEach((h, idx) => {
-      if (h) obj[h] = rowArr[idx] ?? "";
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellText: true, cellNF: true });
+  const sheets = workbook.SheetNames.map(name => {
+    const sheet = workbook.Sheets[name];
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: "", blankrows: true });
+    const parsed = fromMatrix(matrix, name);
+    const offset = XLSX.utils.decode_range(sheet["!ref"] || "A1").s;
+    parsed.sources?.forEach(source => {
+      const formatted: Record<string, string> = {};
+      parsed.headers.forEach((header, col) => {
+        const cell = sheet[XLSX.utils.encode_cell({ r: source.row - 1 + offset.r, c: col + offset.c })];
+        if (cell) formatted[header] = XLSX.utils.format_cell(cell);
+      });
+      source.row += offset.r;
+      source.formatted = formatted;
     });
-    rows.push(obj);
-  }
-
-  return { headers: headers.filter(Boolean), rows, headerRowIndex };
-}
-
-async function parseCsv(file: File): Promise<ParsedFile> {
-  const text = await file.text();
-  const result = Papa.parse<Record<string, unknown>>(text, {
-    header: true,
-    skipEmptyLines: true,
-    dynamicTyping: false,
+    return parsed;
   });
-  const headers = result.meta.fields ?? [];
-  return { headers, rows: result.data, headerRowIndex: 0 };
+  return { ...(sheets[0] ?? fromMatrix([], "")), sheets };
 }
-
+function fromMatrix(matrix: unknown[][], sheetName: string): ParsedFile {
+  const headerRowIndex = findHeaderRow(matrix);
+  const counts = new Map<string, number>();
+  const columns = (matrix[headerRowIndex] ?? []).map((h, i) => {
+    const label = String(h ?? "").trim() || `Columna ${i + 1}`;
+    const n = (counts.get(label) ?? 0) + 1; counts.set(label, n);
+    return n === 1 ? label : `${label} (${n})`;
+  });
+  const rows: Record<string, unknown>[] = [], sources: SourceRow[] = [];
+  matrix.slice(headerRowIndex + 1).forEach((values, index) => {
+    if (!values?.some(v => v !== "" && v != null)) return;
+    rows.push(Object.fromEntries(columns.map((header, i) => [header, values[i] ?? ""])));
+    sources.push({ sheet: sheetName, row: headerRowIndex + index + 2 });
+  });
+  return { headers: columns, rows, sources, headerRowIndex, sheetName };
+}
 function findHeaderRow(matrix: unknown[][]): number {
-  const limit = Math.min(matrix.length, 15); // no vale la pena escanear más de 15 filas
-  for (let i = 0; i < limit; i++) {
-    const row = matrix[i] ?? [];
-    const textCells = row.filter((c) => typeof c === "string" && c.trim().length > 1);
-    if (textCells.length >= 2) return i;
+  for (let i = 0; i < Math.min(matrix.length, 15); i++) {
+    if ((matrix[i] ?? []).filter(c => typeof c === "string" && c.trim().length > 1).length >= 2) return i;
   }
   return 0;
 }

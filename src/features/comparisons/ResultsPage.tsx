@@ -1,3 +1,7 @@
+import SupplierImport from "@/components/SupplierImport";
+import { applyComparisonSupplement } from "@/lib/comparisonSupplement";
+import { priceListsRepo } from "@/lib/db";
+import type { PriceList, Supplier, PriceChange } from "@/types/database";
 import { closeComparison } from "@/lib/comparisonLifecycle";
 import { updateComparisonLimits } from "@/lib/updateComparisonLimits";
 import { presentationReviewReason } from "@/lib/presentationReview";
@@ -53,6 +57,11 @@ function numericSortValue(v: number | null, ascending: boolean): number {
 export default function ResultsPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
+  const [supplement, setSupplement] = useState(false);
+  const [supplierRecord, setSupplierRecord] = useState<Supplier | null>(null);
+  const [sourceList, setSourceList] = useState<PriceList | null>(null);
+  const [sessionChanges, setSessionChanges] = useState<PriceChange[]>([]);
+  const [supplementNotice, setSupplementNotice] = useState("");
   const [session, setSession] = useState<ComparisonSession | null>(null);
   const isClosed = session?.status === "closed";
   const [rows, setRows] = useState<ExportRow[]>([]);
@@ -88,6 +97,7 @@ export default function ResultsPage() {
     if (!background) setLoading(true);
     const sessionData = await comparisonSessionsRepo.get(sessionId);
     setSession(sessionData ?? null);
+    if (sessionData) { setSupplierRecord(await suppliersRepo.get(sessionData.supplier_id) ?? null); setSourceList(await priceListsRepo.get(sessionData.price_list_id) ?? null); }
     if (!sessionData) {
       setLoading(false);
       return;
@@ -95,6 +105,7 @@ export default function ResultsPage() {
 
     const items = await priceListItemsRepo.listByPriceList(sessionData.price_list_id);
     const changes = await priceChangesRepo.listBySession(sessionId);
+    setSessionChanges(changes);
     const productIds = [...new Set(items.flatMap((i) => i.matched_presentations?.map(c => c.product_id) ?? [i.matched_product_id]).filter(Boolean))] as string[];
     const products = sessionData.status === "closed" && sessionData.catalog_snapshot ? sessionData.catalog_snapshot : await productsRepo.getMany(productIds);
 
@@ -235,6 +246,12 @@ export default function ResultsPage() {
     <div>
       {actionError && <p role="alert" className="mb-3 rounded bg-danger-50 p-3 text-sm text-danger-500">{actionError}</p>}
       {session.status === "closed" && <p className="mb-4 rounded bg-teal-50 p-3 text-sm">Comparación finalizada. Los resultados se conservan para consultar y exportar. <Link className="font-semibold underline" to="/comparisons/new">Iniciar nueva actualización</Link></p>}
+      <nav aria-label="Etapas de comparación" className="mb-4 flex flex-wrap items-center gap-2 text-sm"><span>Cargar lista → Verificar importación →</span><button className="underline" onClick={() => navigate(`/comparisons/${session.id}/review`)}>Identificar artículos</button><span>→</span><button className="underline" onClick={() => setPresentationReview({})}>Confirmar presentaciones</button><span>→</span><button className="underline" onClick={() => setView("pending")}>Aprobar precios</button></nav>
+      {!isClosed && <div className="mb-4 flex gap-3"><button className="rounded border border-teal-500 px-3 py-2 text-sm text-teal-600" onClick={() => setSupplement(!supplement)}>{supplement ? "Cerrar complemento" : "Agregar complemento a esta comparación"}</button><button className="rounded border px-3 py-2 text-sm" onClick={() => navigate(`/comparisons/${session.id}/review`)}>Revisar piezas y vínculos</button></div>}
+      {supplementNotice && <p role="status" className="mb-4 rounded bg-teal-50 p-3 text-sm">{supplementNotice}</p>}
+      {supplement && supplierRecord && <section className="panel mb-4 p-5"><SupplierImport supplier={supplierRecord} existing={[...new Map(rows.map(r => [r.item.id, r.item])).values()]} changes={sessionChanges} actionLabel="Aplicar complemento" onApply={async input => { const result = await applyComparisonSupplement(session, input.fileName, input.rows); setSupplementNotice(`${result.added} filas nuevas, ${result.changed} modificadas, ${result.identical} idénticas. Los importes modificados quedan pendientes.`); setSupplement(false); await load(true); }}/></section>}
+      {sourceList?.import_report && <details className="panel mb-4 p-3 text-xs"><summary>Informe de importación ({sourceList.import_report.length} filas verificadas)</summary><div className="mt-2 max-h-72 overflow-auto">{sourceList.import_report.filter(r => !["valid", "selected"].includes(r.status)).map((r, i) => <p key={i} className="border-t p-2">{r.source.sheet}, fila {r.source.row} · {r.code || "Sin código"} · {r.reason}<details><summary>Original</summary><pre className="whitespace-pre-wrap">{JSON.stringify(r.original, null, 2)}</pre></details></p>)}</div></details>}
+      {!!sourceList?.supplements?.length && <details className="panel mb-4 p-3 text-xs"><summary>Complementos y aprobaciones anteriores</summary>{sourceList.supplements.map((batch, index) => <div key={index} className="mt-2 border-t p-2"><b>{batch.file_name}</b> · {batch.added} nuevas / {batch.changed} modificadas{batch.previous_approvals?.map((record, i) => <p key={i}>Proveedor {record.supplier_code} · aprobado anteriormente: {formatPrice(record.price, record.currency)} · {record.decided_at ? new Date(record.decided_at).toLocaleString("es-AR") : "sin fecha"}</p>)}</div>)}</details>}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="eyebrow">Comparación</p>
@@ -340,7 +357,7 @@ export default function ResultsPage() {
                   {priceIssue(row.item, row.product) ? "Revisar precio" : priceOf(row) !== null ? formatPrice(priceOf(row)!, row.product?.currency ?? row.item.supplier_currency ?? "ARS") : "—"}
                 </td>
                 <td className="px-3 py-2">
-                  <PriceDeltaBadge percent={row.change?.diff_percent ?? null} />
+                  <PriceDeltaBadge percent={priceOf(row) === null ? null : row.change?.diff_percent ?? null} />
                 </td>
                 <td className="px-3 py-2"><ResultStatusBadge row={row} /></td>
                 <td className="px-3 py-2 text-right">
@@ -393,6 +410,7 @@ function ResultStatusBadge({ row }: { row: ExportRow }) {
 }
 
 function priceOf(row: ExportRow): number | null {
+  if (row.item.price_basis && !row.item.matched_presentations?.some(c => c.product_id === row.product?.id)) return null;
   if (row.change) return row.change.final_new_price ?? row.change.new_price;
   const conversion = row.item.matched_presentations?.find(c => c.product_id === row.product?.id);
   return conversion && row.item.parsed_price !== null ? convertPresentationPrice(row.item.parsed_price, conversion.supplier_quantity, conversion.own_quantity) : row.item.parsed_price;
@@ -469,12 +487,14 @@ function ProductDrawer({
         {row.change && (
           <Section title="Cambio">
             <Field label="Anterior" value={formatPrice(row.change.old_price)} />
-            <Field label="Nuevo" value={formatPrice(row.change.final_new_price ?? row.change.new_price)} />
-            <PriceDeltaBadge percent={row.change.diff_percent} />
+            <Field label="Nuevo" value={priceOf(row) === null ? "Confirmar cantidades" : formatPrice(priceOf(row)!)} />
+            <PriceDeltaBadge percent={priceOf(row) === null ? null : row.change.diff_percent} />
             <ChangeStatusBadge status={row.change.status} />
           </Section>
         )}
 
+        {!!row.change?.approval_history?.length && <Section title="Aprobaciones anteriores">{row.change.approval_history.map((record,index) => <p key={index} className="text-xs">{formatPrice(record.price,record.currency)} · {record.decided_at ? new Date(record.decided_at).toLocaleString("es-AR") : "Sin fecha"} · {record.reason}</p>)}</Section>}
+        {row.item.measure_exception && <Section title="Excepción manual"><p className="text-xs font-semibold">{row.item.measure_exception.differences.join(" · ")}</p><p className="text-xs">{row.item.measure_exception.reason}</p></Section>}
         {session.status === "open" && row.change && <div className="mb-4 flex gap-2">{resultStatus(row) === "pending" && <button disabled={deciding} onClick={() => onPriceDecision("approved")} className="rounded bg-success-500 px-3 py-2 text-xs text-white">Aprobar precio</button>}{row.change.status !== "rejected" && <button disabled={deciding} onClick={() => onPriceDecision("rejected")} className="rounded bg-danger-50 px-3 py-2 text-xs text-danger-500">Rechazar precio</button>}{row.change.status === "rejected" && !priceIssue(row.item, row.product) && !presentationReviewReason(row.item, row.product, row.change) && <button disabled={deciding} onClick={() => onPriceDecision("approved")} className="rounded bg-success-500 px-3 py-2 text-xs text-white">Volver a aprobar</button>}</div>}
         {session.status === "open" && !needsResolution && <PresentationConversionEditor session={session} item={row.item} onResolved={onResolved} />}
 
