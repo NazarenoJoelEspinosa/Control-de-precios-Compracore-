@@ -131,6 +131,15 @@ describe("vínculos, aprobación y complemento atómicos", () => {
     expect(changes.every(c => c.status === "pending" && c.approval_history?.length === 1)).toBe(true);
     expect(changes.find(c => c.new_price === 18000)?.approval_history?.[0].price).toBe(17338.06);
   });
+  it("conserva el precio unitario del complemento aunque su columna difiera de la lista original", async () => {
+    const f = await fixture(); await savePieceLinks(f.session, [{ itemId: f.source.id, conversions: f.conversions }]);
+    const input = parsed([{ ...row("", "118.196.1001", 180000), Unitario: 180 }]);
+    const preview = buildSupplierPreview(input, { ...mapping, price: "Unitario" }, money, { ...options, mode: "unit" }, "ARS");
+    await applyComparisonSupplement(f.session, "columna unitaria", preview);
+    const nextSession = await runMatchingForPriceList(f.source.price_list_id, f.supplier.id);
+    expect((await priceChangesRepo.listBySession(nextSession)).map(c => c.new_price).sort((a,b) => a-b)).toEqual([180,18000]);
+    expect((await priceListItemsRepo.listByPriceList(f.source.price_list_id))[0]).toMatchObject({raw_price:"180",source_price_column:"Unitario",parsed_price:180});
+  });
   it("un fallo de escritura revierte todo el complemento y la comparación sigue consistente", async () => {
     const f = await fixture(), before = await exportBackup();
     const preview = buildSupplierPreview(parsed([row("", "FAIL")]), mapping, money, options, "ARS");
