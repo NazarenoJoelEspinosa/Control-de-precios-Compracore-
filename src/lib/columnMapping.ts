@@ -9,11 +9,11 @@ export type ColumnField = "alternateCode" | "base" | "packaging" | "code" | "des
  */
 const FIELD_ALIASES: Record<ColumnField, string[]> = {
   alternateCode: ["codigo alternativo", "codigo respaldo", "codigo 2"],
-  base: ["base", "base cotizacion", "unidad cotizacion"],
+  base: ["unidad de medida um", "base", "base cotizacion", "unidad cotizacion"],
   packaging: ["cantidad embalaje", "embalaje", "bulto"],
   code: ["codigo", "cod", "sku", "codigo interno", "codigo producto", "id", "articulo", "cod articulo", "referencia"],
   description: ["descripcion", "desc", "producto", "detalle", "nombre", "denominacion", "articulo descripcion"],
-  price: ["precio", "precio normal", "precio lista", "precio de lista", "precio neto", "precio unitario", "importe", "pvp", "precio venta", "costo"],
+  price: ["lista por um", "lista por unidad", "precio", "precio normal", "precio lista", "precio de lista", "precio neto", "precio unitario", "importe", "pvp", "precio venta", "costo"],
   offerPrice: ["oferta", "precio oferta", "precio de oferta", "precio promocional", "precio promocion", "precio de promocion"],
   unit: ["unidad", "un", "u medida", "unidad medida", "presentacion", "embalaje"],
   brand: ["marca", "fabricante"],

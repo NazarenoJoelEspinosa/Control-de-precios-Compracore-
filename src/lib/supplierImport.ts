@@ -7,16 +7,18 @@ import type { ColumnMapping } from "./columnMapping";
 import type { Currency, ImportReportRow, PriceListItem, SupplierColumnConfig } from "@/types/database";
 
 export interface SupplierImportOptions {
+  useAlternateForConflicts?: boolean;
   mode: "unit" | "quoted";
   baseRules: Record<string, number>;
 }
 export type ImportRow = ImportReportRow & { index: number; item?: PriceListItem; conflictKey?: string };
 export type ConflictChoices = Record<string, number>;
+export function isUnitPriceColumn(column?: string): boolean { return /unitari|por\s+unidad(?:es)?\b/i.test(column ?? ""); }
 export function parsePriceBase(raw: unknown, rules: Record<string, number> = {}): number | null {
   const key = String(raw ?? "").trim();
   const override = rules[key];
   if (override !== undefined) return Number.isFinite(override) && override > 0 ? override : null;
-  if (/^(unidades?|u|un|xu)$/i.test(key)) return 1;
+  if (/^(unidades?|u|un|xu|kilogramos?|kg|metros?|m)$/i.test(key)) return 1;
   const match = key.match(/^UN\.(\d+)$/i);
   if (match) { const n = Number(match[1]); return n > 0 ? n : null; }
   // Bases numéricas sólo son cantidades explícitas, nunca separadores de miles inferidos.
@@ -56,7 +58,7 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       const originalBase = String(row[mapping.base ?? ""] ?? "").trim();
       const quotedBase = mapping.base ? parsePriceBase(originalBase, options.baseRules) : options.mode === "unit" ? 1 : null;
       if (!quotedBase) throw Error(`Base de cotización vacía o desconocida: «${originalBase}». Indicá cuántas unidades cubre.`);
-      if (options.mode === "quoted" && quotedBase > 1 && /unitari/i.test(mapping.price ?? "")) throw Error("La columna elegida indica precio unitario y la base indica varias unidades. Elegí Precio unitario para evitar dividir dos veces.");
+      if (options.mode === "quoted" && quotedBase > 1 && isUnitPriceColumn(mapping.price)) throw Error("La columna elegida indica precio unitario y la base indica varias unidades. Elegí Precio unitario para evitar dividir dos veces.");
       const packed = packaging(description, row[mapping.packaging ?? ""]);
       if (mapping.packaging && String(row[mapping.packaging] ?? "").trim() && !packed) throw Error("Cantidad de embalaje inválida.");
       const quantity = options.mode === "unit" ? 1 : quotedBase;
@@ -76,6 +78,26 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
     } catch (e) { result.status = "error"; result.reason = e instanceof Error ? e.message : "Fila inválida"; }
     return result;
   });
+  if (options.useAlternateForConflicts && mapping.alternateCode) {
+    const groups = new Map<string, ImportRow[]>();
+    for (const row of rows) if (row.item) { const group = groups.get(row.code) ?? []; group.push(row); groups.set(row.code, group); }
+    for (const [primaryCode, group] of groups) {
+      if (new Set(group.map(r => importFingerprint(r.item!))).size < 2) continue;
+      const alternatives = group.map(r => {
+        const raw = r.original[mapping.alternateCode!];
+        return String(typeof raw === "number" ? r.source.formatted?.[mapping.alternateCode!] ?? raw : raw ?? "").trim();
+      });
+      if (alternatives.some(code => !code)) continue;
+      // Un alternativo compartido por dos versiones distintas no resuelve el conflicto.
+      const meanings = new Map<string, Set<string>>();
+      group.forEach((r,index) => { const set = meanings.get(alternatives[index]) ?? new Set<string>(); set.add(importFingerprint(r.item!)); meanings.set(alternatives[index],set); });
+      if ([...meanings.values()].some(set => set.size > 1)) continue;
+      group.forEach((row,index) => {
+        row.code = alternatives[index]; row.item!.supplier_code = row.code; row.item!.code_source = "alternate";
+        row.status = "alternate"; row.reason = "El código principal " + primaryCode + " se repite con datos distintos; se conserva esta fila con su código alternativo " + row.code + ".";
+      });
+    }
+  }
   const byCode = new Map<string, ImportRow[]>();
   for (const row of rows) if (row.item) { const group = byCode.get(row.code) ?? []; group.push(row); byCode.set(row.code, group); }
   for (const [code, group] of byCode) {
@@ -127,11 +149,11 @@ export async function persistSupplierImport(supplierId: string, fileName: string
     const id = newId();
     await tx.objectStore("priceLists").put({ id, supplier_id: supplierId, file_name: fileName, row_count: accepted.length,
       status: "mapped", created_at: nowISO(), import_report: importReport(rows),
-      column_mapping: { ...mapping, number_format: money.numberFormat, price_mode: options.mode, price_selection: money.preferOffer ? "offer_when_available" : "normal" } as Record<string, string> });
+      column_mapping: { ...mapping, number_format: money.numberFormat, price_mode: options.mode, price_selection: money.preferOffer ? "offer_when_available" : "normal", duplicate_code_selection: options.useAlternateForConflicts ? "alternate_when_unique" : "review" } as Record<string, string> });
     for (const row of accepted) await tx.objectStore("priceListItems").put({ ...row.item!, price_list_id: id });
     const old = (await tx.objectStore("supplierColumnConfig").index("bySupplier").getAll(supplierId))[0];
     await tx.objectStore("supplierColumnConfig").put({ ...old, id: old?.id ?? newId(), supplier_id: supplierId,
-      code_column: mapping.code ?? null, alternate_code_column: mapping.alternateCode ?? null,
+      code_column: mapping.code ?? null, alternate_code_column: mapping.alternateCode ?? null, use_alternate_for_conflicts: options.useAlternateForConflicts === true,
       description_column: mapping.description ?? null, price_column: mapping.price ?? null, offer_price_column: mapping.offerPrice ?? null,
       unit_column: mapping.unit ?? null, currency_column: mapping.currency ?? null, brand_column: mapping.brand ?? null, ean_column: mapping.ean ?? null,
       base_column: mapping.base ?? null, packaging_column: mapping.packaging ?? null, price_mode: options.mode, base_rules: options.baseRules,
