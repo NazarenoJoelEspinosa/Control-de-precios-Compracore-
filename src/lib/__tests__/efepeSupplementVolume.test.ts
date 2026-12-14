@@ -49,7 +49,8 @@ it("agrega los cinco ganchos y sus diez presentaciones a 281 identificados sin a
 });
 it("lee hojas y filas originales de Excel y conserva un código numérico con formato de ceros",async()=>{
  const XLSX=await import("xlsx");
- const sheet=XLSX.utils.aoa_to_sheet([["Código","Alternativo","Descripción","Precio","Base","Moneda"],[42,"","GANCHO P/TECHO J 60 MM",173380.64,"UN.01000","ARS"],["","118.196.1001","GANCHO P/TECHO J 60 MM",173380.64,"UN.01000","ARS"]],{origin:"A3"});
+ const sheet=XLSX.utils.aoa_to_sheet([]);
+ XLSX.utils.sheet_add_aoa(sheet,[["Código","Alternativo","Descripción","Precio","Base","Moneda"],[42,"","GANCHO P/TECHO J 60 MM",173380.64,"UN.01000","ARS"],["","118.196.1001","GANCHO P/TECHO J 60 MM",173380.64,"UN.01000","ARS"]],{origin:"A3"});
  sheet.A4.z="00000";
  const book=XLSX.utils.book_new();XLSX.utils.book_append_sheet(book,sheet,"Precios");XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([["Código","Descripción"],["OTRO","Otra hoja"]]),"Otra");
  const file=new File([XLSX.write(book,{type:"array",bookType:"xlsx"})],"efepe.xlsx");
