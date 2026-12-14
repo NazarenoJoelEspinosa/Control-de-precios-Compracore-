@@ -10,7 +10,7 @@ export function approvalRecords(changes: PriceChange[], reason: string): Approva
     price: c.final_new_price ?? c.new_price, currency: c.new_currency, decided_at: c.decided_at, replaced_at: nowISO(), reason,
   }] : [])]);
 }
-export interface LinkRequest { itemId: string; conversions: PresentationConversion[]; exceptionReason?: string; replaceAll?: boolean; singleProduct?: boolean }
+export interface LinkRequest { itemId: string; conversions: PresentationConversion[]; exceptionReason?: string; confirmAttributeDifferences?: boolean; replaceAll?: boolean; singleProduct?: boolean }
 function conversions(item: PriceListItem): PresentationConversion[] {
   return item.matched_presentations ?? (item.match_state === "safe" && item.matched_product_id ?
     [{ product_id: item.matched_product_id, supplier_quantity: item.price_basis?.quoted_quantity ?? 1, own_quantity: 1 }] : []);
@@ -38,6 +38,7 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
     const byId = new Map(items.map(i => [i.id, i])), selected = new Set(requestedIds);
     const targets = new Map(requests.map(r => [r.itemId, r]));
     if (targets.size !== requests.length) throw Error("Reuní las presentaciones de un código proveedor en una sola ficha.");
+    const exceptionNotes = new Map<string,string>();
     for (const r of requests) {
       const item = byId.get(r.itemId);
       if (!item?.supplier_code.trim()) throw Error("La fila del proveedor ya no está disponible.");
@@ -50,7 +51,9 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
         if (family && !check.compatible) throw Error("El lote contiene atributos faltantes o incompatibles; revisá esa pieza individualmente.");
         return check.differences;
       });
-      if (differences.length && (!r.exceptionReason || r.exceptionReason.trim().length < 5)) throw Error("Hay diferencias de medidas o especificaciones. Registrá una excepción manual con su motivo.");
+      const previouslyConfirmed = !!item.measure_exception && r.conversions.every(c => conversions(item).some(old => old.product_id === c.product_id)) && differences.every(d => item.measure_exception!.differences.includes(d));
+      if (differences.length && r.confirmAttributeDifferences !== true && !r.exceptionReason?.trim() && !previouslyConfirmed) throw Error("Confirmá las diferencias de medidas o especificaciones para guardar este vínculo.");
+      exceptionNotes.set(item.id, r.exceptionReason?.trim() || (previouslyConfirmed ? item.measure_exception!.reason : "Diferencias de atributos confirmadas manualmente"));
     }
     const affected = items.filter(i => targets.has(i.id) || conversions(i).some(c => selected.has(c.product_id)));
     const equivalences = await tx.objectStore("equivalences").index("bySupplier").getAll(current.supplier_id);
@@ -71,7 +74,7 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
       const updated: PriceListItem = { ...item, comparison_error: null, matched_presentations: next.length ? next : undefined,
         matched_product_id: next[0]?.product_id ?? null, match_state: next.length ? "safe" : "not_found",
         match_level: next.length ? "equivalence" : "none", match_score: next.length ? 100 : null, review_reason: "", candidate_product_ids: undefined,
-        ...(request ? { measure_exception: differences.length ? { differences: [...new Set(differences)], reason: request.exceptionReason!.trim(), recorded_at: now } : undefined } : {}) };
+        ...(request ? { measure_exception: differences.length ? { differences: [...new Set(differences)], reason: exceptionNotes.get(item.id)!, recorded_at: now } : undefined } : {}) };
       await tx.objectStore("priceListItems").put(updated);
       for (const old of oldChanges.filter(c => c.price_list_item_id === item.id)) {
         // Presentaciones ajenas a esta operación conservan aprobación y resultado.
