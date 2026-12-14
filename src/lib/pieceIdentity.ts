@@ -25,7 +25,7 @@ export function pieceGroupKey(product: Product): string {
 export function groupPieces(products: Product[]): Product[][] {
   const groups = new Map<string, Product[]>();
   for (const p of products) { const key = pieceGroupKey(p); const list = groups.get(key) ?? []; list.push(p); groups.set(key, list); }
-  return [...groups.values()];
+  return [...groups.values()].map(group => group.sort((a,b) => (ownPresentationQuantity(a) ?? Infinity) - (ownPresentationQuantity(b) ?? Infinity) || a.code.localeCompare(b.code))).sort((a,b) => a[0].code.localeCompare(b[0].code, "es", {numeric:true}));
 }
 function scalar(text: string): number {
   const mixed = text.match(/^(\d+)\s+(\d+)\/(\d+)$/);

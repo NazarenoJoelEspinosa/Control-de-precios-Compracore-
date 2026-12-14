@@ -410,6 +410,7 @@ function ResultStatusBadge({ row }: { row: ExportRow }) {
 }
 
 function priceOf(row: ExportRow): number | null {
+  if (row.item.price_basis && !row.item.matched_presentations?.some(c => c.product_id === row.product?.id)) return null;
   if (row.change) return row.change.final_new_price ?? row.change.new_price;
   const conversion = row.item.matched_presentations?.find(c => c.product_id === row.product?.id);
   return conversion && row.item.parsed_price !== null ? convertPresentationPrice(row.item.parsed_price, conversion.supplier_quantity, conversion.own_quantity) : row.item.parsed_price;
@@ -492,6 +493,8 @@ function ProductDrawer({
           </Section>
         )}
 
+        {!!row.change?.approval_history?.length && <Section title="Aprobaciones anteriores">{row.change.approval_history.map((record,index) => <p key={index} className="text-xs">{formatPrice(record.price,record.currency)} · {record.decided_at ? new Date(record.decided_at).toLocaleString("es-AR") : "Sin fecha"} · {record.reason}</p>)}</Section>}
+        {row.item.measure_exception && <Section title="Excepción manual"><p className="text-xs font-semibold">{row.item.measure_exception.differences.join(" · ")}</p><p className="text-xs">{row.item.measure_exception.reason}</p></Section>}
         {session.status === "open" && row.change && <div className="mb-4 flex gap-2">{resultStatus(row) === "pending" && <button disabled={deciding} onClick={() => onPriceDecision("approved")} className="rounded bg-success-500 px-3 py-2 text-xs text-white">Aprobar precio</button>}{row.change.status !== "rejected" && <button disabled={deciding} onClick={() => onPriceDecision("rejected")} className="rounded bg-danger-50 px-3 py-2 text-xs text-danger-500">Rechazar precio</button>}{row.change.status === "rejected" && !priceIssue(row.item, row.product) && !presentationReviewReason(row.item, row.product, row.change) && <button disabled={deciding} onClick={() => onPriceDecision("approved")} className="rounded bg-success-500 px-3 py-2 text-xs text-white">Volver a aprobar</button>}</div>}
         {session.status === "open" && !needsResolution && <PresentationConversionEditor session={session} item={row.item} onResolved={onResolved} />}
 

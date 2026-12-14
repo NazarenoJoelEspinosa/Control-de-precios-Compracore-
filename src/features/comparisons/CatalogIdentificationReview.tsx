@@ -93,7 +93,7 @@ export default function CatalogIdentificationReview({ session, products, items, 
           <button disabled={busy} className="mt-2 rounded border px-3 py-1 font-semibold text-teal-600" onClick={() => choose(item)}>Identificar artículo: {item.supplier_code}</button>
         </div>)}</div>
         {candidates.length > limit && <button className="text-sm underline" onClick={() => setLimit(n => n + 20)}>Ver 20 candidatos más</button>}
-        {candidate && <form className="space-y-3 rounded border border-teal-500 p-3" onSubmit={e => { e.preventDefault(); void save(); }}>
+        {candidate && <form className="space-y-3 rounded border border-teal-500 p-3" onSubmit={e => { e.preventDefault(); return save(); }}>
           <h3 className="font-semibold">Confirmar cantidades de la pieza</h3>
           <p className="text-xs">Embalaje informado: {candidate.price_basis?.packaging_quantity ?? "sin informar"}. No determina la base del precio.</p>
           <label className="block text-sm">Unidades que cubre el precio del proveedor<input aria-label="Base del precio proveedor" type="number" min="0" step="any" disabled={!!candidate.price_basis || busy} className="ml-2 w-28 rounded border p-2" value={supplierQuantity} onChange={e => { setSupplierQuantity(e.target.value); setConfirmed(false); }}/></label>

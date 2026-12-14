@@ -56,6 +56,7 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       const originalBase = String(row[mapping.base ?? ""] ?? "").trim();
       const quotedBase = mapping.base ? parsePriceBase(originalBase, options.baseRules) : options.mode === "unit" ? 1 : null;
       if (!quotedBase) throw Error(`Base de cotización vacía o desconocida: «${originalBase}». Indicá cuántas unidades cubre.`);
+      if (options.mode === "quoted" && quotedBase > 1 && /unitari/i.test(mapping.price ?? "")) throw Error("La columna elegida indica precio unitario y la base indica varias unidades. Elegí Precio unitario para evitar dividir dos veces.");
       const packed = packaging(description, row[mapping.packaging ?? ""]);
       if (mapping.packaging && String(row[mapping.packaging] ?? "").trim() && !packed) throw Error("Cantidad de embalaje inválida.");
       const quantity = options.mode === "unit" ? 1 : quotedBase;

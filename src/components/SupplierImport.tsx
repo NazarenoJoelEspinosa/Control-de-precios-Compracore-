@@ -33,8 +33,9 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       const result = await parseSpreadsheetFile(file);
       const settings = await settingsRepo.get();
       const saved = settings.remember_column_mapping === false ? undefined : await supplierColumnConfigRepo.get(supplier.id);
-      setMapping(mappingFromConfig(saved, result.headers, suggestColumnMapping(result.headers)));
-      setOptions({ mode: saved?.price_mode ?? "unit", baseRules: saved?.base_rules ?? {} });
+      const remembered = mappingFromConfig(saved, result.headers, suggestColumnMapping(result.headers));
+      setMapping(remembered);
+      setOptions({ mode: saved?.price_mode ?? (remembered.base && !/unitari/i.test(remembered.price ?? "") ? "quoted" : "unit"), baseRules: saved?.base_rules ?? {} });
       setMoney({ ...emptyMoneyOptions(), numberFormat: saved?.price_number_format ?? "auto", preferOffer: saved?.prefer_offer ?? false });
       setChoices({}); setOmit(false); setBook(result); setSheet(0); setFileName(file.name);
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo abrir el archivo."); }
