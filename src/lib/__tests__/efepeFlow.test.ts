@@ -39,6 +39,7 @@ describe("importación Efepe", () => {
     const inputs = [row(), row(), row("", "118.196.1001", "174.000,00"), row("0001/A-02"), row("", "", "x"), row("BAD", "", "x")];
     let preview = buildSupplierPreview(parsed(inputs), mapping, money, options, "ARS");
     expect(preview.map(r => r.status)).toEqual(["conflict", "identical", "conflict", "valid", "omitted", "error"]);
+    expect(preview[0].reason).toContain("Precio:");
     expect(preview[0].source).toEqual({ sheet: "Efepe", row: 4 });
     expect(preview[0].item?.supplier_code).toBe("118.196.1001");
     expect(preview[3].item?.supplier_code).toBe("0001/A-02");
@@ -56,6 +57,11 @@ describe("importación Efepe", () => {
     expect(convertPresentationPrice(precise.parsed_price!, 1, 1000)).toBe(123.45);
     expect(unit.price_basis?.quoted_quantity).toBe(1);
     expect(convertPresentationPrice(unit.parsed_price!, 1, 100)).toBe(17338);
+  });
+  it("señala una columna unitaria elegida como cotizada por millar", () => {
+    const input = parsed([{ ...row(), Unitario: 173.38 }]);
+    expect(buildSupplierPreview(input, { ...mapping, price: "Unitario" }, money, options, "ARS")[0].reason).toContain("evitar dividir dos veces");
+    expect(buildSupplierPreview(input, { ...mapping, price: "Unitario" }, money, { ...options, mode: "unit" }, "ARS")[0].item?.parsed_price).toBe(173.38);
   });
   it("obliga a resolver bases vacías o desconocidas y mantiene mapeos anteriores de una sola columna", async () => {
     for (const base of ["", "BULTO"]) expect(buildSupplierPreview(parsed([row("", "X", "100", base)]), mapping, money, options, "ARS")[0].status).toBe("error");

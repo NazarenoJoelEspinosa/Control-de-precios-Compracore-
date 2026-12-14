@@ -357,7 +357,7 @@ export default function ResultsPage() {
                   {priceIssue(row.item, row.product) ? "Revisar precio" : priceOf(row) !== null ? formatPrice(priceOf(row)!, row.product?.currency ?? row.item.supplier_currency ?? "ARS") : "—"}
                 </td>
                 <td className="px-3 py-2">
-                  <PriceDeltaBadge percent={row.change?.diff_percent ?? null} />
+                  <PriceDeltaBadge percent={priceOf(row) === null ? null : row.change?.diff_percent ?? null} />
                 </td>
                 <td className="px-3 py-2"><ResultStatusBadge row={row} /></td>
                 <td className="px-3 py-2 text-right">
@@ -487,8 +487,8 @@ function ProductDrawer({
         {row.change && (
           <Section title="Cambio">
             <Field label="Anterior" value={formatPrice(row.change.old_price)} />
-            <Field label="Nuevo" value={formatPrice(row.change.final_new_price ?? row.change.new_price)} />
-            <PriceDeltaBadge percent={row.change.diff_percent} />
+            <Field label="Nuevo" value={priceOf(row) === null ? "Confirmar cantidades" : formatPrice(priceOf(row)!)} />
+            <PriceDeltaBadge percent={priceOf(row) === null ? null : row.change.diff_percent} />
             <ChangeStatusBadge status={row.change.status} />
           </Section>
         )}

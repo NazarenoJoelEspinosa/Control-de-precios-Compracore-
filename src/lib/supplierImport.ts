@@ -85,11 +85,18 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       if (unique.has(fingerprint)) { row.status = "identical"; row.reason = `Idéntica a la fila ${unique.get(fingerprint)!.source.row}; no se duplica.`; }
       else unique.set(fingerprint, row);
     }
+    const variants = [...unique.values()];
+    const values = (row: ImportRow) => ({ "Descripción": row.item!.supplier_description, "Precio": row.item!.parsed_price, "Base": row.item!.price_basis?.quoted_quantity, "Embalaje": row.item!.price_basis?.packaging_quantity, "Unidad": row.item!.supplier_unit, "Marca": row.item!.supplier_brand, "Moneda": row.item!.supplier_currency });
+    const differences = variants.length > 1 ? Object.keys(values(variants[0])).flatMap(key => {
+      const distinct = [...new Set(variants.map(row => String(values(row)[key as keyof ReturnType<typeof values>] ?? "sin informar")))];
+      return distinct.length > 1 ? [key + ": " + distinct.join(" / ")] : [];
+    }).join(" · ") : "";
     if (unique.size > 1) for (const row of unique.values()) {
       row.conflictKey = code;
       row.status = choices[code] === row.index ? "selected" : "conflict";
       row.reason = choices[code] === undefined ? "Mismo código con datos distintos. Elegí una fila; las otras se omitirán." :
         choices[code] === row.index ? "Versión elegida para este código." : "Versión descartada al resolver el conflicto.";
+      row.reason += " Difieren: " + differences;
     }
   }
   return rows;
