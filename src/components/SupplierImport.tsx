@@ -53,7 +53,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
   const added = accepted.filter(r => !oldByCode.has(r.code));
   const identical = accepted.filter(r => oldByCode.has(r.code) && importFingerprint(oldByCode.get(r.code)!) === importFingerprint(r.item!));
   const changed = accepted.filter(r => oldByCode.has(r.code) && !identical.includes(r));
-  const unknownBases = parsed && mapping.base ? [...new Set(parsed.rows.map(r => String(r[mapping.base!] ?? "").trim()))].filter(v => !parsePriceBase(v, options.baseRules)) : [];
+  const unknownBases = parsed && mapping.base ? [...new Set(parsed.rows.map(r => String(r[mapping.base!] ?? "").trim()))].filter(v => !parsePriceBase(v, {})) : [];
   const inspection = parsed ? inspectImportMoney(parsed.rows, mapping, money) : null;
   const ready = mapping.code && mapping.description && mapping.price && counts.accepted > 0 && counts.conflicts === 0 &&
     (!counts.errors && !rows.some(r => r.status === "omitted") || omit) && !inspection?.needsFormat && !inspection?.unresolved &&
@@ -63,7 +63,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
   return <div className="space-y-4">
     <h2 className="font-display text-xl">Cargar lista → Verificar importación</h2>
     <label className="block text-sm font-medium">Archivo del proveedor
-      <input type="file" accept=".xlsx,.xls,.csv" disabled={busy} className="mt-1 block w-full" onChange={e => { if (e.target.files?.[0]) void read(e.target.files[0]); }}/>
+      <input type="file" accept=".xlsx,.xls,.csv" disabled={busy} className="mt-1 block w-full" onChange={e => { if (e.target.files?.[0]) return read(e.target.files[0]); }}/>
     </label>
     {error && <p role="alert" className="rounded bg-danger-50 p-3 text-danger-500">{error}</p>}
     {parsed && <>
@@ -87,7 +87,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
         <p className="mt-2 text-xs text-steel-600">El embalaje no divide el precio. En precio unitario se usa el valor elegido directamente; en precio cotizado se divide una sola vez por la base.</p>
         {options.mode === "quoted" && !mapping.base && <p role="alert" className="text-danger-500">Elegí la columna Base de cotización.</p>}
         {unknownBases.slice(0, 20).map(value => <label key={value} className="mt-2 block">Base «{value || "(vacía)"}»: unidades que cubre
-          <input aria-label={"Unidades para base " + (value || "vacía")} type="number" min="1" className="ml-2 w-28 border p-1" onChange={e => setOptions({ ...options, baseRules: { ...options.baseRules, [value]: Number(e.target.value) } })}/>
+          <input aria-label={"Unidades para base " + (value || "vacía")} type="number" min="1" value={options.baseRules[value] ?? ""} className="ml-2 w-28 border p-1" onChange={e => setOptions({ ...options, baseRules: { ...options.baseRules, [value]: Number(e.target.value) } })}/>
         </label>)}
       </fieldset>
       <label className="block text-sm"><input type="checkbox" checked={money.preferOffer === true} onChange={e => setMoney({ ...money, preferOffer: e.target.checked })}/> Usar oferta válida; si está vacía o en cero, usar precio normal</label>

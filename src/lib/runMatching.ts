@@ -169,6 +169,7 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
         if (conversion) conversions = [conversion];
       } catch (error) { item.comparison_error = error instanceof Error ? error.message : "Regla inválida"; }
     }
+    if (conversions && item.price_basis) conversions = conversions.map(c => ({ ...c, supplier_quantity: item.price_basis!.quoted_quantity }));
     if (conversions?.length) {
       item.matched_presentations = conversions;
       item.matched_product_id = conversions[0].product_id;

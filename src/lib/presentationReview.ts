@@ -11,6 +11,7 @@ export function supplierPresentationLimits(supplier?: Pick<Supplier, "presentati
 /** Aviso, no deducción de cantidades: duplicación o reducción a la mitad.
  * Una relación confirmada (incluso 1:1) resuelve el aviso para esa fila. */
 export function presentationReviewReason(item: PriceListItem, product: Product | null, change?: Pick<PriceChange, "old_price" | "new_price" | "final_new_price"> | null): string | null {
+  if (item.price_basis && product && !item.matched_presentations?.some(c => c.product_id === product.id)) return "Confirmá las cantidades importadas antes de aprobar el precio.";
   if (item.match_state === "presentation_diff") return "El producto tiene una presentación distinta.";
   if (!product || item.match_state !== "safe" || item.matched_presentations?.length || priceIssue(item, product)) return null;
   const old = change?.old_price ?? product.current_price;

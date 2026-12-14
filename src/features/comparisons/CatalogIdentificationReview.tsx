@@ -22,7 +22,7 @@ export default function CatalogIdentificationReview({ session, products, items, 
   const [exception, setException] = useState(false), [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [limit, setLimit] = useState(20);
   const searchRef = useRef<HTMLInputElement>(null);
-  const linkedIds = new Set(items.filter(i => i.match_state === "safe").flatMap(i => i.matched_presentations?.map(c => c.product_id) ?? [i.matched_product_id]));
+  const linkedIds = new Set(items.filter(i => i.match_state === "safe" && (!i.price_basis || i.matched_presentations?.length)).flatMap(i => i.matched_presentations?.map(c => c.product_id) ?? [i.matched_product_id]));
   const groups = useMemo(() => groupPieces(products), [products]);
   const pending = groups.filter(g => g.some(p => !linkedIds.has(p.id)));
   const visible = groups.filter(g => {

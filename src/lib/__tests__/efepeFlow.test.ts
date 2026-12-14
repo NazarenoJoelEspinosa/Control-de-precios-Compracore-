@@ -140,6 +140,7 @@ describe("vínculos, aprobación y complemento atómicos", () => {
     const f = await fixture(); await savePieceLinks(f.session, [{ itemId: f.source.id, conversions: f.conversions }]);
     await decidePriceChanges((await priceChangesRepo.listBySession(f.session.id)).map(c => c.id), "approved");
     const backup = await exportBackup();
+    for (const row of backup.priceListItems as PriceListItem[]) { delete row.price_basis; delete row.source_row; delete row.code_source; }
     const db = await getDB(); for (const name of db.objectStoreNames) await db.clear(name);
     await importBackup({ ...backup, version: 1 });
     expect((await comparisonSessionsRepo.get(f.session.id))?.approved_changes).toBe(2);
