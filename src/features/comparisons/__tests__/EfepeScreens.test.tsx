@@ -61,6 +61,31 @@ describe("pantallas de revisión Efepe",()=>{
   expect(changes.map(c=>c.new_price).sort((a,b)=>a-b)).toEqual([10,1000]);
   expect(changes.every(c=>c.status==="pending")).toBe(true);
  });
+ it("muestra el porcentaje por presentación y lo recalcula mientras edito cantidades",async()=>{
+  const f=await fixture();await mountPiece(f);
+  act(()=>field("Buscar proveedor por código o descripción").props.onChange({target:{value:"65PF806"}}));
+  expect(renderer.root.findByProps({"aria-label":"Precio candidato 65PF806 para 137FIJ0000P0006"}).findByType("strong").children.join("")).toBe("+11,11%");
+  await click("Identificar artículo: 65PF806");
+  expect(renderer.root.findByProps({"aria-label":"Precio para mi presentación 137FIJ0000P0006X100"}).findAllByType("p").map(p=>p.children.join("")).join(" ")).toContain("+11,11%");
+  act(()=>field("Cantidad propia 137FIJ0000P0006X100").props.onChange({target:{value:"50"}}));
+  expect(renderer.root.findByProps({"aria-label":"Precio para mi presentación 137FIJ0000P0006X100"}).findAllByType("p").map(p=>p.children.join("")).join(" ")).toContain("-44,44%");
+  expect(renderer.root.findByProps({"aria-label":"Precio para mi presentación 137FIJ0000P0006"}).findAllByType("p").map(p=>p.children.join("")).join(" ")).toContain("+11,11%");
+ });
+ it("confirma una diferencia con un clic sin exigir escribir un motivo y registra la excepción",async()=>{
+  const f=await fixture();await mountPiece(f);
+  act(()=>field("Buscar proveedor por código o descripción").props.onChange({target:{value:"65PF832"}}));
+  await click("Identificar artículo: 65PF832");await click("Confirmar cantidades");
+  expect(button("Guardar vínculo y seguir").props.disabled).toBe(true);
+  const checkbox=renderer.root.findAllByType("input").find(i=>i.props.type==="checkbox")!;
+  act(()=>checkbox.props.onChange({target:{checked:true}}));
+  expect(field("Motivo de excepción manual").props.value).toBe("");
+  expect(button("Guardar vínculo y seguir").props.disabled).toBe(false);
+  await act(async()=>{await renderer.root.findByType("form").props.onSubmit({preventDefault(){}});});
+  const saved=(await priceListItemsRepo.listByPriceList(f.session.price_list_id)).find(i=>i.supplier_code==="65PF832")!;
+  expect(saved.measure_exception).toMatchObject({reason:"Diferencias de atributos confirmadas manualmente"});
+  expect(saved.measure_exception?.differences.join()).toContain("Largo:");
+  expect((await priceChangesRepo.listBySession(f.session.id)).every(c=>c.status==="pending")).toBe(true);
+ });
  it("registra una excepción de medida explícita y conserva filtro y casos para después",async()=>{
   const f=await fixture();await mountPiece(f);
   act(()=>field("Buscar proveedor por código o descripción").props.onChange({target:{value:"65PF"}}));

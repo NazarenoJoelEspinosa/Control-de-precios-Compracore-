@@ -83,6 +83,17 @@ describe("identidad de pieza y familia", () => {
     expect(wrong.differences.some(d => d.startsWith("Largo:"))).toBe(true);
     for (const length of ['1"1/4', "1.1/4", "1¼", "1 1/4"]) expect(pieceAttributes("PARKER 8 x " + length).length).toBe(31.75);
   });
+  it("distingue calibre Parker de milímetros estimados y conserva avisos de medidas declaradas",()=>{
+    const own = product("P14", "PARKER 14x6.4x 5/8 CAB.FIJADORA xU*");
+    const provider = item("65PF1416", "TORNILLO PARKER C/FIJAD 14X 5/8 (cant.200)");
+    const check = comparePiece(own, provider);
+    expect(check.own).toMatchObject({gauge:14,diameter:6.4,diameterInferred:false});
+    expect(check.supplier).toMatchObject({gauge:14,diameterInferred:true});
+    expect(check.compatible).toBe(true);expect(check.supplier.measures).toContain("aprox.");
+    expect(comparePiece(own,item("DECLARADO","PARKER 14x6.3x 5/8 CAB.FIJADORA")).differences.join()).toContain("Diámetro:");
+    expect(comparePiece(own,item("OTRO","TORNILLO PARKER C/FIJAD 12X 5/8")).differences.join()).toContain("Calibre:");
+    expect(comparePiece(own,item("LARGO","TORNILLO PARKER C/FIJAD 14X 3/4")).differences.join()).toContain("Largo:");
+  });
   it("propone 5521308 para ambas presentaciones y rechaza la cabeza fresada A021308/1 aun con precio igual", () => {
     const own = [product("TCR14000087", "TORNILLO C/RED-FRE D 1/4 x 3/4 xU*"), product("TCR14000088", "TORNILLO C/RED-FRE D 1/4 x 3/4 x100*", "x100")];
     const round = item("5521308", "TORNILLO C/REDONDA ZN 1/4 x 3/4 (cant.200)");
@@ -130,6 +141,19 @@ describe("vínculos, aprobación y complemento atómicos", () => {
     const changes = await priceChangesRepo.listBySession(f.session.id);
     expect(changes.every(c => c.status === "pending" && c.approval_history?.length === 1)).toBe(true);
     expect(changes.find(c => c.new_price === 18000)?.approval_history?.[0].price).toBe(17338.06);
+  });
+  it("exige confirmación explícita de diferencias, la registra sin texto y la reutiliza al ajustar cantidades", async()=>{
+    const f=await fixture(), db=await getDB();
+    const different={...f.source,id:"different",supplier_code:"DIF",supplier_description:"GANCHO P/TECHO J 90 MM (cant.100)"};
+    await db.put("priceListItems",different);
+    await expect(savePieceLinks(f.session,[{itemId:different.id,conversions:f.conversions}])).rejects.toThrow("Confirmá las diferencias");
+    expect((await priceListItemsRepo.listByPriceList(f.source.price_list_id)).find(i=>i.id===different.id)?.matched_presentations).toBeUndefined();
+    await savePieceLinks(f.session,[{itemId:different.id,conversions:f.conversions,confirmAttributeDifferences:true}]);
+    await savePieceLinks(f.session,[{itemId:different.id,conversions:f.conversions.map(c=>({...c,own_quantity:c.own_quantity*2}))}]);
+    const saved=(await priceListItemsRepo.listByPriceList(f.source.price_list_id)).find(i=>i.id===different.id)!;
+    expect(saved.measure_exception).toMatchObject({reason:"Diferencias de atributos confirmadas manualmente"});
+    expect(saved.measure_exception?.differences.join()).toContain("Largo:");
+    expect(saved.matched_presentations?.map(c=>c.own_quantity)).toEqual(f.conversions.map(c=>c.own_quantity*2));
   });
   it("conserva el precio unitario del complemento aunque su columna difiera de la lista original", async () => {
     const f = await fixture(); await savePieceLinks(f.session, [{ itemId: f.source.id, conversions: f.conversions }]);
