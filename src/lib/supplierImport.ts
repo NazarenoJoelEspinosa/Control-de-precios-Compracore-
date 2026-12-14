@@ -49,7 +49,7 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       if (!description) throw Error("Falta la descripción.");
       const selected = selectSupplierPrice(row, mapping, money.preferOffer, money.numberFormat);
       if (selected.error) throw Error(selected.error);
-      const amount = parseDecimal(selected.raw, money.numberFormat);
+      const amount = parseDecimal(selected.raw, money.numberFormat, false);
       if (amount === null || !Number.isFinite(amount) || amount <= 0) throw Error("El precio debe ser mayor que cero.");
       const importedCurrency = importCurrency(selected.raw, row[mapping.currency ?? ""], currency, money);
       if (importedCurrency.error) throw Error(importedCurrency.error);

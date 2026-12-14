@@ -80,11 +80,14 @@ export function comparePiece(product: Product, item: PriceListItem, rules: Famil
   return { own, supplier, differences, missing: [...new Set(missing)], compatible: !differences.length && !missing.length };
 }
 export function familyProposals(products: Product[], items: PriceListItem[], rule: FamilyEquivalence) {
+  const indexed = items.map(item => ({ item, attributes: pieceAttributes(item.supplier_description) }));
   return groupPieces(products.filter(p => p.description.toUpperCase().includes(rule.own_label.toUpperCase()))).map(group => {
     const own = pieceAttributes(group[0].description, [rule], true);
-    const reviewed = items.filter(i => i.supplier_description.toUpperCase().includes(rule.supplier_label.toUpperCase()) ||
-      pieceAttributes(i.supplier_description).diameter === own.diameter && pieceAttributes(i.supplier_description).length === own.length)
-      .map(item => ({ item, check: comparePiece(group[0], item, [rule]) }));
+    const reviewed = indexed.filter(({item, attributes}) => {
+      const sameSize = own.diameter !== undefined && own.length !== undefined && attributes.diameter !== undefined && attributes.length !== undefined && Math.abs(attributes.diameter - own.diameter) < 0.02 && Math.abs(attributes.length - own.length) < 0.02;
+      const missingSize = attributes.diameter === undefined || attributes.length === undefined;
+      return sameSize || missingSize && item.supplier_description.toUpperCase().includes(rule.supplier_label.toUpperCase());
+    }).map(({item}) => ({ item, check: comparePiece(group[0], item, [rule]) }));
     const compatible = reviewed.filter(r => r.check.compatible);
     return { products: group, candidates: reviewed, item: compatible.length === 1 ? compatible[0].item : null,
       reason: compatible.length > 1 ? "Más de un candidato compatible" : compatible.length === 0 ? "Faltan atributos o hay diferencias" : "" };

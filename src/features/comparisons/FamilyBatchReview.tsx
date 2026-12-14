@@ -8,7 +8,7 @@ export default function FamilyBatchReview({ supplier, session, products, items, 
 }) {
   const [ownLabel, setOwnLabel] = useState(""), [supplierLabel, setSupplierLabel] = useState("");
   const [selected, setSelected] = useState<string[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState("");
-  const rule: FamilyEquivalence = useMemo(() => ({ id: crypto.randomUUID(), own_label: ownLabel.trim(), supplier_label: supplierLabel.trim(), created_at: new Date().toISOString() }), [ownLabel, supplierLabel]);
+  const rule: FamilyEquivalence = useMemo(() => ({ id: supplier.family_equivalences?.find(r => r.own_label.toUpperCase() === ownLabel.trim().toUpperCase())?.id ?? crypto.randomUUID(), own_label: ownLabel.trim(), supplier_label: supplierLabel.trim(), created_at: new Date().toISOString() }), [ownLabel, supplierLabel, supplier.family_equivalences]);
   const proposals = useMemo(() => rule.own_label && rule.supplier_label ? familyProposals(products, items, rule) : [], [products, items, rule]);
   const ready = proposals.filter(p => p.item && p.products.every(product => ownPresentationQuantity(product) !== null));
   async function save() {

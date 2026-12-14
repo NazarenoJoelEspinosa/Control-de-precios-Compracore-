@@ -10,7 +10,7 @@ export function approvalRecords(changes: PriceChange[], reason: string): Approva
     price: c.final_new_price ?? c.new_price, currency: c.new_currency, decided_at: c.decided_at, replaced_at: nowISO(), reason,
   }] : [])]);
 }
-export interface LinkRequest { itemId: string; conversions: PresentationConversion[]; exceptionReason?: string; replaceAll?: boolean }
+export interface LinkRequest { itemId: string; conversions: PresentationConversion[]; exceptionReason?: string; replaceAll?: boolean; singleProduct?: boolean }
 function conversions(item: PriceListItem): PresentationConversion[] {
   return item.matched_presentations ?? (item.match_state === "safe" && item.matched_product_id ?
     [{ product_id: item.matched_product_id, supplier_quantity: item.price_basis?.quoted_quantity ?? 1, own_quantity: 1 }] : []);
@@ -41,6 +41,7 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
     for (const r of requests) {
       const item = byId.get(r.itemId);
       if (!item?.supplier_code.trim()) throw Error("La fila del proveedor ya no está disponible.");
+      if (r.singleProduct && conversions(item).some(c => !r.conversions.some(next => next.product_id === c.product_id))) throw Error("Esta fila tiene otras presentaciones confirmadas. Usá Confirmar cantidades para agregarlas sin quitar las anteriores.");
       const differences = r.conversions.flatMap(c => {
         const product = products.get(c.product_id);
         if (!product) throw Error("Los artículos deben estar activos y pertenecer al proveedor.");

@@ -120,17 +120,18 @@ export class InvalidPriceError extends Error {}
 
 export type PriceNumberFormat = "auto" | "comma_decimal" | "dot_decimal";
 
-export function parseDecimal(value: unknown, format: PriceNumberFormat = "auto"): number {
+export function parseDecimal(value: unknown, format: PriceNumberFormat = "auto", round = true): number {
+  const finish = (n: number) => round ? roundTo2(n) : n;
   if (value === null || value === undefined) throw new InvalidPriceError("Precio vacío");
   if (typeof value === "number") {
     if (!Number.isFinite(value)) throw new InvalidPriceError("Precio no finito");
-    return roundTo2(value);
+    return finish(value);
   }
   // Admitir símbolos conocidos, nunca rescatar dígitos de textos como «Consultar 123».
   let s = String(value).trim().toUpperCase();
   for (const token of ["AR$", "ARS", "USD", "US$", "U$S", "U$D", "$"]) s = s.split(token).join("");
   s = s.replace(/\s+/g, "");
-  if (/^-?[.,]\d+$/.test(s)) return roundTo2(Number(s.replace(",", ".")));
+  if (/^-?[.,]\d+$/.test(s)) return finish(Number(s.replace(",", ".")));
   if (!/^-?\d[\d.,]*$/.test(s)) throw new InvalidPriceError(`Precio inválido: ${value}`);
   if (format !== "auto") {
     const decimal = format === "comma_decimal" ? "," : ".";
@@ -139,7 +140,7 @@ export function parseDecimal(value: unknown, format: PriceNumberFormat = "auto")
     if (parts.length > 2 || !validGroupedInteger(parts[0], group) || (parts.length === 2 && !/^\d+$/.test(parts[1]))) {
       throw new InvalidPriceError(`El precio ${value} no coincide con el formato elegido.`);
     }
-    return roundTo2(Number(parts[0].split(group).join("") + (parts.length === 2 ? "." + parts[1] : "")));
+    return finish(Number(parts[0].split(group).join("") + (parts.length === 2 ? "." + parts[1] : "")));
   }
   const comma = s.includes(","), dot = s.includes(".");
   if (comma && dot) {
@@ -166,7 +167,7 @@ export function parseDecimal(value: unknown, format: PriceNumberFormat = "auto")
   }
   const num = Number(s);
   if (!Number.isFinite(num)) throw new InvalidPriceError(`Precio inválido: ${value}`);
-  return roundTo2(num);
+  return finish(num);
 }
 
 function validGroupedInteger(value: string, separator: string): boolean {

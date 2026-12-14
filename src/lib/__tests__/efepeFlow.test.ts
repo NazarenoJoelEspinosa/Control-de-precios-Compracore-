@@ -47,10 +47,13 @@ describe("importación Efepe", () => {
   });
   it("separa millar, embalaje x100 y unidad; no redondea el precio intermedio", () => {
     const preview = buildSupplierPreview(parsed([row(), row("", "118.196.1004", "398,37", "Unidades", "GANCHO P/TECHO J 90 MM (cant.100)")]), mapping, money, options, "ARS");
-    expect(preview[0].item?.price_basis).toMatchObject({ quoted_quantity: 1000, packaging_quantity: 100, unit_price: 173.38064 });
+    expect(preview[0].item?.price_basis).toMatchObject({ quoted_quantity: 1000, packaging_quantity: 100 });
+    expect(preview[0].item?.price_basis?.unit_price).toBeCloseTo(173.38064, 10);
     expect(convertPresentationPrice(preview[0].item!.parsed_price!, 1000, 100)).toBe(17338.06);
     expect(convertPresentationPrice(preview[1].item!.parsed_price!, 1, 100)).toBe(39837);
     const unit = buildSupplierPreview(parsed([row("", "118.196.1001", 173.38)]), mapping, money, { ...options, mode: "unit" }, "ARS")[0].item!;
+    const precise = buildSupplierPreview(parsed([row("", "PRECISE", 0.12345)]), mapping, money, { ...options, mode: "unit" }, "ARS")[0].item!;
+    expect(convertPresentationPrice(precise.parsed_price!, 1, 1000)).toBe(123.45);
     expect(unit.price_basis?.quoted_quantity).toBe(1);
     expect(convertPresentationPrice(unit.parsed_price!, 1, 100)).toBe(17338);
   });

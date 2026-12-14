@@ -144,7 +144,7 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
       ? selectSupplierPrice(original.raw_data, sourceList!.column_mapping!, sourceList?.column_mapping?.price_selection === "offer_when_available", format) : undefined;
     try {
       if (selected?.error) throw new Error(selected.error);
-      parsedPrice = parseDecimal(selected ? selected.raw : typeof sourcePrice === "number" ? sourcePrice : original.raw_price, format);
+      parsedPrice = parseDecimal(selected ? selected.raw : typeof sourcePrice === "number" ? sourcePrice : original.raw_price, format, !original.price_basis);
     }
     catch (error) { parseError = error instanceof Error ? error.message : "Precio inválido"; }
     const result = workerResults.matches[index];
