@@ -1,4 +1,4 @@
-import { automaticUnitConversion, missingQuantityReason } from "./automaticQuantities";
+import { automaticPresentationConversion, missingQuantityReason } from "./automaticQuantities";
 import { convertPresentationPrice } from "./presentationConversions";
 import { priceIssue } from "./pricePolicy";
 import type { PriceChange, PriceListItem, Product, Supplier } from "@/types/database";
@@ -16,7 +16,7 @@ export function presentationReviewReason(item: PriceListItem, product: Product |
   if (product && item.quantity_review?.[product.id]) return item.quantity_review[product.id];
   const conversion = item.matched_presentations?.find(c => c.product_id === product?.id);
   if (conversion?.basis_conflict) return `Base del Excel: ${conversion.basis_conflict.imported} unidades; base del diccionario: ${conversion.basis_conflict.learned} unidades. Elegí la base correcta y confirmá las cantidades.`;
-  if (item.price_basis && product && !item.matched_presentations?.some(c => c.product_id === product.id)) return automaticUnitConversion(item, product) ? "Presentaciones por unidad: Resolver casos claros calcula 1 → 1." : missingQuantityReason(item, product);
+  if (item.price_basis && product && !item.matched_presentations?.some(c => c.product_id === product.id)) return automaticPresentationConversion(item, product) ? "Resolver casos claros aplica las cantidades detectadas sin aprobar el precio." : missingQuantityReason(item, product);
   if (item.match_state === "presentation_diff") return "El producto tiene una presentación distinta.";
   if (!product || item.match_state !== "safe" || (conversion && (!conversion.source || conversion.source === "confirmed")) || priceIssue(item, product)) return null;
   const old = change?.old_price ?? product.current_price;

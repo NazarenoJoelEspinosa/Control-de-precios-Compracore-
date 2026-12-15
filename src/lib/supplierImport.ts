@@ -79,7 +79,7 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       };
       result.status = primary && !knownAmbiguous ? "valid" : "alternate";
       result.reason = knownAmbiguous ? "Se conserva el código alternativo aprendido porque " + primary + " es un código principal ambiguo." : primary ? "" : "Se usa el código alternativo porque el principal está vacío.";
-      if (result.item.price_basis?.quantity_source === "unknown") result.reason += ` Base de cotización vacía o desconocida: «${originalBase}». Se recuperará del diccionario o quedará en Revisar cantidades; 1 es sólo un respaldo.`;
+      if (result.item.price_basis?.quantity_source === "unknown") result.reason += ` Base de cotización vacía o desconocida: «${originalBase}». Se resolverá con el diccionario o las presentaciones al comparar; si falta información quedará en Revisar cantidades. El 1 es sólo un respaldo.`;
     } catch (e) { result.status = "error"; result.reason = e instanceof Error ? e.message : "Fila inválida"; }
     return result;
   });

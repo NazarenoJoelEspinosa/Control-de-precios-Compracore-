@@ -133,7 +133,8 @@ describe("Correcciones de claridad y precios", () => {
     expect((await priceChangesRepo.listBySession(id))[0].new_price).toBe(1200);
     await priceListItemsRepo.update({ ...f.item, supplier_description: "Tornillo x10000", supplier_unit: "x10000" });
     const id2 = await runMatchingForPriceList(f.list.id, f.s.id);
-    expect((await priceChangesRepo.listBySession(id2))[0].new_price).toBe(12000);
+    expect((await priceChangesRepo.listBySession(id2))[0].new_price).toBe(120);
+    expect((await priceListItemsRepo.listByPriceList(f.list.id))[0].matched_presentations?.[0]).toMatchObject({ supplier_quantity: 10000, own_quantity: 100, source: "automatic_quantity" });
   });
   it("reglas contradictorias bloquean el precio sin inventar una conversión", async () => {
     const f = await setup();
