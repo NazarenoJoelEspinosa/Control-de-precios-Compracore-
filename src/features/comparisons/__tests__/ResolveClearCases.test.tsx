@@ -104,6 +104,17 @@ describe("Pronor: resolver cantidades claras", () => {
     expect((await resolveClearCases(f.id)).resolved).toBe(1);
     expect(await result(f.id, "s", own100)).toEqual(before);
   });
+  it("un código alternativo no roba un vínculo activo ni esconde el conflicto", async () => {
+    const duplicate = { ...screwRow, id: "duplicate", supplier_code: "EMXS4511" };
+    const f = await fixture([screwRow, duplicate]);
+    const imported = (await f.db.get("priceListItems", "duplicate"))!;
+    await f.db.put("priceListItems", { ...imported, match_state: "not_found", matched_product_id: null, matched_presentations: undefined });
+    expect((await resolveClearCases(f.id)).requiresReview).toBe(1);
+    const conflict = (await f.db.get("priceListItems", "duplicate"))!;
+    expect(conflict.match_state).toBe("review"); expect(conflict.review_reason).toContain("otro vínculo activo");
+    expect(conflict.matched_presentations).toBeUndefined();
+    expect((await f.db.get("priceListItems", "s"))!.matched_presentations?.[0].product_id).toBe(own100.id);
+  });
   it("se puede deshacer y un fallo de escritura revierte toda la operación", async () => {
     const f = await fixture(undefined, true);
     const before = await f.db.getAll("priceListItems");

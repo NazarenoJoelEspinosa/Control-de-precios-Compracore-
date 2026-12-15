@@ -71,7 +71,11 @@ export async function resolveClearCases(sessionId: string): Promise<ClearCasesSu
       item.quantity_review = Object.keys(quantityReview).length ? quantityReview : undefined;
       item.matched_presentations = resolved.length ? resolved : undefined;
       item.matched_product_id = resolved[0]?.product_id ?? original.matched_product_id;
-      if (learned.length && !protectedIds.size) {
+      if (learned.length && !resolved.length && !original.matched_product_id) {
+        item.match_state = "review";
+        item.review_reason = Object.values(quantityReview)[0] || "Falta elegir qué vínculo del diccionario corresponde.";
+        item.candidate_product_ids = learned.map(c => c.product_id);
+      } else if (learned.length && !protectedIds.size) {
         const differences = resolved.flatMap(c => products.has(c.product_id) ? comparePiece(products.get(c.product_id)!, item, supplier.family_equivalences).differences : []).filter(d => !item.measure_exception?.differences.includes(d));
         item.match_state = differences.length ? "review" : "safe";
         item.match_level = "equivalence"; item.match_score = 100;
