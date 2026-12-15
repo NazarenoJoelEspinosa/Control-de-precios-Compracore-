@@ -3,9 +3,10 @@ import { IDBObjectStore } from "fake-indexeddb";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import SettingsPage from "@/features/settings/SettingsPage";
 import ResultsPage from "../ResultsPage";
 import { automaticUnitConversion, missingQuantityReason } from "@/lib/automaticQuantities";
-import { getDB, priceListsRepo, priceChangesRepo, comparisonSessionsRepo } from "@/lib/db";
+import { getDB, priceListsRepo, priceChangesRepo, comparisonSessionsRepo, settingsRepo } from "@/lib/db";
 import { resolveClearCases } from "@/lib/recalculateDictionary";
 import { runMatchingForPriceList } from "@/lib/runMatching";
 import { resultStatus } from "@/lib/resultFilters";
@@ -134,6 +135,16 @@ describe("Pronor: resolver cantidades claras", () => {
     await act(async () => { await button.props.onClick(); });
     expect(JSON.stringify(renderer!.toJSON())).toContain("1 caso resuelto · 0 por revisar · 1 listo para aprobar · 1 sin cambios");
     expect((await priceChangesRepo.listBySession(f.id)).every(c => c.status === "pending")).toBe(true);
+  });
+  it("la configuración comunica aprobación manual y ya no ofrece aprobar automáticamente", async () => {
+    await settingsRepo.save({ auto_confirm_exact: true });
+    await act(async () => { renderer = create(<SettingsPage/>); });
+    const text = JSON.stringify(renderer!.toJSON());
+    expect(text).toContain("la aprobación siempre la hacés vos");
+    expect(text).not.toContain("Aprobar precios de códigos coincidentes");
+    const save = renderer!.root.findAllByType("button").find(b => b.children.join("") === "Guardar configuración")!;
+    await act(async () => { await save.props.onClick(); });
+    expect((await settingsRepo.get()).auto_confirm_exact).toBe(false);
   });
   it("distingue cuál de las dos cantidades falta confirmar", () => {
     const generic = { ...riveter, description: "ARTICULO", unit: "" };

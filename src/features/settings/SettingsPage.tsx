@@ -8,7 +8,6 @@ export default function SettingsPage() {
   const [codeFamily, setCodeFamily] = useState(true);
   const [description, setDescription] = useState(true);
   const [remember, setRemember] = useState(true);
-  const [autoExact, setAutoExact] = useState(true);
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -20,7 +19,6 @@ export default function SettingsPage() {
       setCodeFamily(settings.enable_code_family ?? true);
       setDescription(settings.enable_description ?? true);
       setRemember(settings.remember_column_mapping ?? true);
-      setAutoExact(settings.auto_confirm_exact ?? true);
     }).catch(e => setError(e.message)).finally(() => setLoading(false));
   }, []);
   const invalid = reviewMin >= safeMin;
@@ -30,7 +28,7 @@ export default function SettingsPage() {
     try {
       await settingsRepo.save({ safe_min: safeMin, review_min: reviewMin, max_candidates: maxCandidates,
         enable_code_family: codeFamily, enable_description: description,
-        remember_column_mapping: remember, auto_confirm_exact: autoExact });
+        remember_column_mapping: remember, auto_confirm_exact: false });
       setSaved(true);
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
     finally { setSaving(false); }
@@ -55,7 +53,7 @@ export default function SettingsPage() {
         <div className="mt-4 space-y-3">
           <Toggle checked={codeFamily} onChange={setCodeFamily} label="Buscar familias de código" help="Busca códigos parecidos cuando no existe coincidencia exacta, normalizada ni una equivalencia aprendida." />
           <Toggle checked={description} onChange={setDescription} label="Buscar por descripción" help="Usa descripción, marca y unidad cuando el código no alcanza. Desactivar esta opción evita las sugerencias por texto." />
-          <Toggle checked={autoExact} onChange={setAutoExact} label="Aprobar precios de códigos coincidentes" help="Decide si los precios válidos de códigos exactos y normalizados se aprueban solos o quedan pendientes. Las subas desde 100% o bajas desde 50% sin presentación confirmada requieren revisión. La identificación del producto sigue siendo automática." />
+          <p className="rounded bg-teal-50 p-3 text-sm">Los casos claros se resuelven automáticamente. Los precios calculados quedan listos para aprobar; la aprobación siempre la hacés vos.</p>
         </div>
       </section>
       <section className="panel p-5">
