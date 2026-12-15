@@ -95,14 +95,14 @@ export default function ResultsPage() {
   }, [sessionId]);
 
   async function recalculatePending() {
-    if (!sessionId || recalculating) return;
-    setRecalculating(true); setActionError("");
+    if (!sessionId || recalculating || deciding) return;
+    setRecalculating(true); setDeciding(true); setActionError("");
     try {
       const count = await recalculateDictionary(sessionId);
       setSupplementNotice(`${count} presentaciones recalculadas. Revisá cantidades y variaciones antes de aprobar.`);
       setSelected(null); await load(true);
     } catch (e) { setActionError(e instanceof Error ? e.message : "No se pudo recalcular."); }
-    finally { setRecalculating(false); }
+    finally { setRecalculating(false); setDeciding(false); }
   }
 
   async function load(background = false) {
