@@ -1,3 +1,4 @@
+import { compareDiscounts } from "@/lib/discounts";
 import { resolveClearCases } from "@/lib/recalculateDictionary";
 import SupplierImport from "@/components/SupplierImport";
 import { applyComparisonSupplement } from "@/lib/comparisonSupplement";
@@ -149,6 +150,7 @@ export default function ResultsPage() {
   }
 
 
+  const showSupplierDiscount = rows.some(row => row.item.discount != null);
   const showDiscount = rows.some(row => row.product?.discount !== null && row.product?.discount !== undefined);
   const filtered = useMemo(() => {
     let result = rows.filter((row) => {
@@ -349,9 +351,10 @@ export default function ResultsPage() {
               <th className="px-3 py-2"></th>
               <th className="px-3 py-2">Producto</th>
               <th className="px-3 py-2">Código</th>
-              <th className="px-3 py-2">Precio anterior</th>
+              <th className="px-3 py-2">Precio anterior de comparación</th>
               {showDiscount && <th className="px-3 py-2">Descuento OneSoft</th>}
-              <th className="px-3 py-2">Precio nuevo</th>
+              {showSupplierDiscount && <th className="px-3 py-2">Descuento proveedor / cambio</th>}
+              <th className="px-3 py-2">Precio nuevo de comparación</th>
               <th className="px-3 py-2">Cambio</th>
               <th className="px-3 py-2">Estado</th>
               <th className="px-3 py-2"></th>
@@ -366,9 +369,10 @@ export default function ResultsPage() {
                 </td>
                 <td className="mono-num px-3 py-2 text-steel-600">{row.product?.code ?? row.item.supplier_code}</td>
                 <td className="mono-num px-3 py-2 text-steel-600">
-                  {row.product ? formatPrice(row.change?.old_price ?? row.product.current_price, row.product.currency) : "—"}
+                  {row.product ? formatPrice(row.change?.old_price ?? row.product.current_price, row.product.currency) : "—"}{row.product?.price_before_discount !== undefined && <p className="text-xs text-steel-600">Lista: {formatPrice(row.product.price_before_discount, row.product.currency)} · anterior neto</p>}
                 </td>
                 {showDiscount && <td className="mono-num px-3 py-2 text-steel-600">{row.product?.discount ?? "—"}</td>}
+                {showSupplierDiscount && <td className="px-3 py-2 text-xs">{row.item.discount ?? "—"}<p>{compareDiscounts(row.product?.discount, row.item.discount)}</p></td>}
                 <td className="mono-num px-3 py-2 text-ink">
                   {priceIssue(row.item, row.product) ? "Revisar precio" : priceOf(row) !== null ? formatPrice(priceOf(row)!, row.product?.currency ?? row.item.supplier_currency ?? "ARS") : "—"}
                 </td>
@@ -384,7 +388,7 @@ export default function ResultsPage() {
 
                 </td>
               </tr>
-              {["identification", "presentations", "price"].includes(resultStatus(row)) && <tr><td colSpan={showDiscount ? 9 : 8} className="px-3 pb-2 text-xs text-amber-700">{priceIssue(row.item, row.product) || presentationReviewReason(row.item, row.product, row.change) || row.item.review_reason || "Falta confirmar qué artículo corresponde."}</td></tr>}
+              {["identification", "presentations", "price"].includes(resultStatus(row)) && <tr><td colSpan={8 + Number(showDiscount) + Number(showSupplierDiscount)} className="px-3 pb-2 text-xs text-amber-700">{priceIssue(row.item, row.product) || presentationReviewReason(row.item, row.product, row.change) || row.item.review_reason || "Falta confirmar qué artículo corresponde."}</td></tr>}
               </Fragment>
             ))}
           </tbody>
@@ -476,14 +480,18 @@ function ProductDrawer({
         <Section title="Producto interno">
           <Field label="Código" value={row.product?.code ?? "—"} />
           <Field label="Descripción" value={row.product?.description ?? "—"} />
-          <Field label="Descuento OneSoft (informativo)" value={row.product?.discount ?? "Sin dato"} />
-          <Field label="Precio actual" value={row.product ? formatPrice(row.product.current_price) : "—"} />
+          <Field label="Descuento OneSoft" value={row.product?.discount ?? "Sin dato"} />
+          {row.product?.price_before_discount !== undefined && <Field label="Precio de lista OneSoft" value={formatPrice(row.product.price_before_discount, row.product.currency)} />}
+          <Field label="Tratamiento del precio OneSoft" value={row.product?.discount_mode === "before_discount" ? "Descuento aplicado al anterior para comparar netos" : row.product?.discount_mode === "net" ? "Ya neto" : "Descuento informativo"} />
+          <Field label="Precio actual de comparación" value={row.product ? formatPrice(row.product.current_price) : "—"} />
         </Section>
 
         <Section title="Proveedor">
           <Field label="Código" value={row.item.supplier_code} />
           <Field label="Descripción" value={row.item.supplier_description} />
-          <Field label="Precio original" value={row.item.parsed_price !== null ? formatPrice(row.item.parsed_price, row.item.supplier_currency ?? row.product?.currency ?? "ARS") : row.item.raw_price} />
+          <Field label="Precio original" value={row.item.parsed_price !== null ? formatPrice(row.item.price_basis?.original_amount ?? row.item.parsed_price, row.item.supplier_currency ?? row.product?.currency ?? "ARS") : row.item.raw_price} />
+          {row.item.discount != null && <><Field label="Descuento del proveedor" value={row.item.discount}/><Field label="Comparación de descuentos" value={compareDiscounts(row.product?.discount, row.item.discount)}/><Field label="Tratamiento del descuento" value={row.item.discount_applied ? "Aplicado antes de convertir la presentación" : row.item.price_source === "offer" && row.item.discount_mode === "before_discount" ? "Oferta tomada como neta; sin descuento adicional" : row.item.discount_mode === "net" ? "Precio ya neto" : "Informativo"}/></>}
+          {row.item.discount_applied && <Field label="Precio neto proveedor" value={formatPrice(row.item.parsed_price!, row.item.supplier_currency ?? undefined)}/>}
           <Field label="Moneda proveedor" value={row.item.supplier_currency ?? "Según catálogo (lista anterior)"} />
           {row.item.price_source && <Field label="Precio aplicado" value={`${row.item.price_source === "offer" ? "Oferta" : "Normal"}${row.item.source_price_column ? ` — ${row.item.source_price_column}` : ""}`} />}
           {priceIssue(row.item, row.product) && <p role="alert" className="rounded bg-danger-50 p-2 text-xs text-danger-500">{priceIssue(row.item, row.product)}</p>}

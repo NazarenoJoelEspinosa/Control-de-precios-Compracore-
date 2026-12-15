@@ -1,3 +1,4 @@
+import DiscountModeSettings from "./DiscountModeSettings";
 import { useEffect, useMemo, useRef, useState } from "react";
 import ImportMoneySettings from "./ImportMoneySettings";
 import { parseSpreadsheetFile, type ParsedFile } from "@/lib/fileParsing";
@@ -8,6 +9,7 @@ import { supplierColumnConfigRepo, settingsRepo } from "@/lib/db";
 import type { PriceChange, PriceListItem, Supplier } from "@/types/database";
 import { formatPrice } from "@/lib/normalize";
 const labels: Record<keyof ColumnMapping, string> = {
+  discount: "Descuento del proveedor (opcional)",
   code: "Código principal", alternateCode: "Código alternativo (si falta el principal)", description: "Descripción",
   price: "Precio", offerPrice: "Precio de oferta", base: "Base de cotización", packaging: "Cantidad de embalaje",
   unit: "Unidad / presentación informada", currency: "Moneda", brand: "Marca", ean: "EAN",
@@ -36,7 +38,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       const saved = settings.remember_column_mapping === false ? undefined : await supplierColumnConfigRepo.get(supplier.id);
       const remembered = mappingFromConfig(saved, result.headers, suggestColumnMapping(result.headers));
       setMapping(remembered);
-      setOptions({ mode: saved?.price_mode ?? (remembered.base && !isUnitPriceColumn(remembered.price) ? "quoted" : "unit"), baseRules: saved?.base_rules ?? {}, useAlternateForConflicts: saved?.use_alternate_for_conflicts === true, ambiguousCodes: saved?.code_column === remembered.code && saved?.alternate_code_column === remembered.alternateCode ? saved?.ambiguous_primary_codes ?? [] : [] });
+      setOptions({ discountMode: saved?.discount_mode ?? "informative", emptyDiscountIsZero: saved?.discount_empty_is_zero === true, discountOffers: saved?.discount_offers === true, mode: saved?.price_mode ?? (remembered.base && !isUnitPriceColumn(remembered.price) ? "quoted" : "unit"), baseRules: saved?.base_rules ?? {}, useAlternateForConflicts: saved?.use_alternate_for_conflicts === true, ambiguousCodes: saved?.code_column === remembered.code && saved?.alternate_code_column === remembered.alternateCode ? saved?.ambiguous_primary_codes ?? [] : [] });
       setMoney({ ...emptyMoneyOptions(), numberFormat: saved?.price_number_format ?? "auto", preferOffer: saved?.prefer_offer ?? false });
       setChoices({}); setOmit(false); setBook(result); setSheet(0); setFileName(file.name);
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo abrir el archivo."); }
@@ -106,6 +108,8 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
       </fieldset>
       <label className="block text-sm"><input type="checkbox" checked={money.preferOffer === true} onChange={e => setMoney({ ...money, preferOffer: e.target.checked })}/> Usar oferta válida; si está vacía o en cero, usar precio normal</label>
       <ImportMoneySettings rows={parsed.rows} mapping={mapping} value={money} onChange={setMoney}/>
+      <DiscountModeSettings label="Precio proveedor y descuento" mode={options.discountMode ?? "informative"} onChange={discountMode => setOptions({ ...options, discountMode })} emptyIsZero={options.emptyDiscountIsZero === true} onEmptyChange={emptyDiscountIsZero => setOptions({ ...options, emptyDiscountIsZero })}/>
+      {money.preferOffer && options.discountMode === "before_discount" && <label className="block text-xs"><input type="checkbox" checked={options.discountOffers === true} onChange={e => setOptions({ ...options, discountOffers: e.target.checked })}/> La oferta también está antes del descuento; descontarla. Si no se marca, la oferta se toma como neta.</label>}
       {mapping.alternateCode && <label className="block rounded border p-3 text-sm"><input type="checkbox" aria-label="Usar alternativos para códigos repetidos" checked={options.useAlternateForConflicts === true} onChange={e => setOptions({...options,useAlternateForConflicts:e.target.checked})}/> Usar el código alternativo en códigos principales repetidos<p className="mt-1 text-xs text-steel-600">Conserva las distintas filas cuando cada una tiene un código alternativo propio. Si un alternativo falta o también está repetido con datos distintos, se mantiene el conflicto para revisar. Se recuerda para este proveedor.</p></label>}
       <div className="rounded bg-steel-50 p-3 text-sm" aria-live="polite">
         <b>{parsed.rows.length} filas leídas · {counts.accepted} válidas · {counts.alternate} con código alternativo · {counts.omitted} omitidas · {counts.errors} con errores · {counts.conflicts} códigos en conflicto</b>
@@ -121,7 +125,7 @@ export default function SupplierImport({ supplier, onApply, existing = [], chang
               <td className="p-2">{r.source.sheet}<br/>Fila {r.source.row}</td>
               <td className="p-2 font-mono">{r.code || "Vacío"}{item?.code_source === "alternate" && <b className="block text-teal-600">Respaldo</b>}</td>
               <td className="max-w-xs p-2">{String(r.original[mapping.description ?? ""] ?? "")}<details><summary>Valores originales</summary><pre className="max-w-xs whitespace-pre-wrap">{JSON.stringify(r.original, null, 2)}</pre></details></td>
-              <td className="p-2">{item?.price_basis?.quantity_source === "unknown" ? <>Base por resolver al comparar: se usarán el diccionario y las presentaciones. Importe de origen: {formatPrice(item.price_basis.original_amount)}. No se divide hasta resolverla.</> : item?.price_basis ? <>{formatPrice(item.price_basis.original_amount)} ÷ {item.price_basis.quoted_quantity} = {item.price_basis.unit_price.toLocaleString("es-AR", { maximumFractionDigits: 8 })} / unidad<br/>Embalaje: {item.price_basis.packaging_quantity ?? "sin informar"}</> : String(r.original[mapping.price ?? ""] ?? "")}
+              <td className="p-2">{item?.discount_applied && <p>Precio neto antes de convertir: {formatPrice(item.parsed_price!)}, descuento {item.discount}</p>}{item?.price_basis?.quantity_source === "unknown" ? <>Base por resolver al comparar: se usarán el diccionario y las presentaciones. Importe de origen: {formatPrice(item.price_basis.original_amount)}. No se divide hasta resolverla.</> : item?.price_basis ? <>{formatPrice(item.price_basis.net_amount ?? item.price_basis.original_amount)} ÷ {item.price_basis.quoted_quantity} = {item.price_basis.unit_price.toLocaleString("es-AR", { maximumFractionDigits: 8 })} / unidad<br/>Embalaje: {item.price_basis.packaging_quantity ?? "sin informar"}</> : String(r.original[mapping.price ?? ""] ?? "")}
                 {old && !identical.includes(r) && <p className="mt-1 font-semibold">Anterior: {old.raw_price}. {approved.length > 0 && <>Aprobado: {approved.map(c => formatPrice(c.final_new_price ?? c.new_price)).join(" / ")}. El nuevo importe quedará pendiente.</>}</p>}
               </td>
               <td className="p-2">{r.reason || "Válida"}{r.conflictKey && <label className="mt-2 block font-semibold"><input type="radio" name={"conflict-" + r.code} checked={choices[r.code] === r.index} onChange={() => setChoices({ ...choices, [r.code]: r.index })}/> Usar esta fila</label>}</td>

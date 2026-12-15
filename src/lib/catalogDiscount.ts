@@ -4,7 +4,7 @@ import type { SourceRow } from "@/types/database";
 
 export interface CatalogColumnMapping extends ColumnMapping { discount?: string }
 export function suggestCatalogColumnMapping(headers: string[]): CatalogColumnMapping {
-  const discount = headers.find(header => ["descuento", "descuento compra", "descuento proveedor", "descuento aplicado", "dto", "dcto", "bonificacion"].includes(canonicalHeader(header)) || /^desc\.?\s*%$/i.test(header.trim()));
+  const discount = headers.find(header => ["descuento", "descuento compra", "descuento proveedor", "descuento aplicado", "dto", "dcto", "bonificacion"].includes(canonicalHeader(header)) || /^desc(?:uento)?\.?\s*(?:1\s*)?%$/i.test(header.trim()));
   return { ...suggestColumnMapping(headers.filter(h => h !== discount)), ...(discount ? { discount } : {}) };
 }
 /** Informational only. Keep chains and original percentage formatting; never change a price. */

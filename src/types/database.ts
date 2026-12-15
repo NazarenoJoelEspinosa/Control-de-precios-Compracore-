@@ -12,7 +12,8 @@ export type Currency = "ARS" | "USD";
 
 export interface FamilyEquivalence { id: string; own_label: string; supplier_label: string; created_at: string }
 export interface SourceRow { sheet: string; row: number; formatted?: Record<string, string> }
-export interface PriceBasis { quantity_source?: "column" | "unit_price" | "unknown"; mode: "unit" | "quoted"; quoted_quantity: number; packaging_quantity: number | null; original_base: string; original_amount: number; unit_price: number }
+export type DiscountMode = "informative" | "before_discount" | "net";
+export interface PriceBasis { net_amount?: number; quantity_source?: "column" | "unit_price" | "unknown"; mode: "unit" | "quoted"; quoted_quantity: number; packaging_quantity: number | null; original_base: string; original_amount: number; unit_price: number }
 export interface ImportReportRow { source: SourceRow; code: string; original: Record<string, unknown>; status: string; reason: string }
 export interface ApprovalRecord { price: number; currency: Currency; decided_at: string | null; replaced_at: string; reason: string }
 
@@ -60,6 +61,12 @@ export interface SupplierColumnConfig {
   ean_column: string | null;
   currency_column: string | null;
   price_number_format?: "auto" | "comma_decimal" | "dot_decimal";
+  discount_column?: string | null;
+  discount_mode?: DiscountMode;
+  discount_empty_is_zero?: boolean;
+  discount_offers?: boolean;
+  catalog_discount_mode?: DiscountMode;
+  catalog_discount_empty_is_zero?: boolean;
   catalog_discount_column?: string | null;
   catalog_number_format?: "auto" | "comma_decimal" | "dot_decimal";
 }
@@ -78,6 +85,8 @@ export interface Product {
   current_price: number;
   /** Dato original de OneSoft, informativo: no se aplica a current_price. */
   discount?: string | null;
+  discount_mode?: DiscountMode;
+  price_before_discount?: number;
   active: boolean;
   created_at: string;
   updated_at: string;
@@ -106,6 +115,9 @@ export interface PresentationConversion {
 }
 
 export interface PriceListItem {
+  discount?: string | null;
+  discount_mode?: DiscountMode;
+  discount_applied?: boolean;
   source_row?: SourceRow;
   code_source?: "primary" | "alternate";
   price_basis?: PriceBasis;

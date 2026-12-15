@@ -1,3 +1,4 @@
+import DiscountModeSettings from "@/components/DiscountModeSettings";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { comparisonSessionsRepo, productsRepo, suppliersRepo, supplierColumnConfigRepo } from "@/lib/db";
@@ -8,9 +9,11 @@ import { catalogRevision, planCatalog, samePresentation, syncCatalog, type Catal
 import { productVariantKey } from "@/lib/productVariants";
 import { parseSpreadsheetFile, type ParsedFile } from "@/lib/fileParsing";
 import { suggestCatalogColumnMapping, type CatalogColumnMapping } from "@/lib/catalogDiscount";
-import type { Product } from "@/types/database";
+import type { DiscountMode, Product } from "@/types/database";
 
 export default function ImportCatalogForm({ supplierId, onDone }: { supplierId: string; onDone: () => void }) {
+  const [discountMode, setDiscountMode] = useState<DiscountMode>("informative");
+  const [emptyDiscountIsZero, setEmptyDiscountIsZero] = useState(false);
   const [parsed, setParsed] = useState<ParsedFile | null>(null);
   const [mapping, setMapping] = useState<CatalogColumnMapping>({});
   const [existing, setExisting] = useState<Product[]>([]);
@@ -23,14 +26,14 @@ export default function ImportCatalogForm({ supplierId, onDone }: { supplierId: 
   const [error, setError] = useState("");
   const [openSessions, setOpenSessions] = useState<string[]>([]);
   useEffect(() => {
-    supplierColumnConfigRepo.get(supplierId).then(config => setMoneyOptions({ ...emptyMoneyOptions(), numberFormat: config?.catalog_number_format ?? "auto" })).catch(e => setError(e.message));
+    supplierColumnConfigRepo.get(supplierId).then(config => { setMoneyOptions({ ...emptyMoneyOptions(), numberFormat: config?.catalog_number_format ?? "auto" }); setDiscountMode(config?.catalog_discount_mode ?? "informative"); setEmptyDiscountIsZero(config?.catalog_discount_empty_is_zero === true); }).catch(e => setError(e.message));
     Promise.all([suppliersRepo.get(supplierId), comparisonSessionsRepo.list()]).then(([s, sessions]) => {
       setCurrency(s?.default_currency ?? "ARS");
       setOpenSessions(sessions.filter(s => s.supplier_id === supplierId && s.status === "open").map(s => s.id));
     }).catch(e => setError(e.message));
   }, [supplierId]);
 
-  const prepared = useMemo(() => prepareCatalogImport(parsed?.rows ?? [], mapping, currency, moneyOptions, parsed?.sources), [parsed, mapping, currency, moneyOptions]);
+  const prepared = useMemo(() => prepareCatalogImport(parsed?.rows ?? [], mapping, currency, { ...moneyOptions, discountMode, emptyDiscountIsZero }, parsed?.sources), [parsed, mapping, currency, moneyOptions, discountMode, emptyDiscountIsZero]);
   const preview = useMemo(() => {
     if (!mode || !prepared.products.length) return null;
     try { return { plan: planCatalog(existing, prepared.products, mode, links), error: "" }; }
@@ -53,7 +56,7 @@ export default function ImportCatalogForm({ supplierId, onDone }: { supplierId: 
     const plan = preview.plan;
     if (!window.confirm(`¿Guardar ${prepared.products.length} artículos? ${plan.added} nuevos, ${plan.updated} actualizados y ${plan.deactivate.length} ausentes que dejarán de participar. Se conservan las equivalencias y las cantidades de los artículos reconocidos o vinculados.`)) return;
     setBusy(true); setError("");
-    try { await supplierColumnConfigRepo.saveCatalogNumberFormat(supplierId, moneyOptions.numberFormat, mapping.discount ?? null); await syncCatalog(supplierId, prepared.products, mode, links, revision); onDone(); }
+    try { await supplierColumnConfigRepo.saveCatalogNumberFormat(supplierId, moneyOptions.numberFormat, mapping.discount ?? null, discountMode, emptyDiscountIsZero); await syncCatalog(supplierId, prepared.products, mode, links, revision); onDone(); }
     catch (e) { setError(e instanceof Error ? e.message : "No se pudo renovar el catálogo."); }
     finally { setBusy(false); }
   }
@@ -69,8 +72,9 @@ export default function ImportCatalogForm({ supplierId, onDone }: { supplierId: 
       </fieldset>
       {parsed && <>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{(["code", "description", "price", "unit", "currency", "discount"] as const).map(field => <label key={field} className="text-xs">{{ code: "Código *", description: "Descripción *", price: "Precio *", unit: "Unidad", currency: "Moneda", discount: "Descuento (opcional)" }[field]}<select aria-label={field === "discount" ? "Descuento de OneSoft (opcional)" : undefined} className="field-control mt-1 w-full" value={mapping[field] ?? ""} onChange={e => { setMapping({ ...mapping, [field]: e.target.value || undefined }); setLinks({}); }}><option value="">{field === "discount" ? "— No cargar descuento —" : "— Elegir columna —"}</option>{parsed.headers.map(h => <option key={h} value={h}>{h}</option>)}</select></label>)}</div>
-        <p className="text-xs text-steel-600">El descuento de OneSoft se conserva como dato informativo; no se vuelve a aplicar al precio.</p>
-        {mapping.discount && <div className="overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th>Código</th><th>Descuento OneSoft</th></tr></thead><tbody>{prepared.products.slice(0, 5).map((p, i) => <tr key={i}><td>{p.code}</td><td>{p.discount ?? "Sin dato"}</td></tr>)}</tbody></table></div>}
+        <p className="text-xs text-steel-600">Elegí si OneSoft exporta el precio antes o después del descuento. La opción informativa mantiene el comportamiento anterior.</p>
+        <DiscountModeSettings label="Precio OneSoft y descuento" mode={discountMode} onChange={setDiscountMode} emptyIsZero={emptyDiscountIsZero} onEmptyChange={setEmptyDiscountIsZero}/>
+        {mapping.discount && <div className="overflow-auto"><table className="w-full text-left text-xs"><thead><tr><th>Código</th><th>Descuento OneSoft</th><th>Precio de comparación</th></tr></thead><tbody>{prepared.products.slice(0, 5).map((p, i) => <tr key={i}><td>{p.code}</td><td>{p.discount ?? "Sin dato"}</td><td>{p.current_price.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}{p.price_before_discount !== undefined ? ` (lista: ${p.price_before_discount})` : ""}</td></tr>)}</tbody></table></div>}
         <ImportMoneySettings rows={parsed.rows} mapping={mapping} value={moneyOptions} onChange={setMoneyOptions}/>
         <p className="text-sm">{prepared.products.length} artículos válidos · {prepared.skipped} filas sin código omitidas · {prepared.errors.length} errores</p>
         {prepared.errors.length > 0 && <div role="alert" className="max-h-40 overflow-auto text-xs text-danger-500">{prepared.errors.map((e, i) => <p key={i}>{e}</p>)}</div>}

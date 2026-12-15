@@ -198,7 +198,7 @@ function SupplierCatalogFolder({ supplier, onBack }: { supplier: Supplier; onBac
               <tr>
                 <th className="px-3 py-2">Código</th>
                 <th className="px-3 py-2">Descripción</th>
-                <th className="px-3 py-2">Precio</th>
+                <th className="px-3 py-2">Precio de comparación</th>
                 <th className="px-3 py-2">Estado</th>
                 <th className="px-3 py-2"></th>
               </tr>
@@ -208,7 +208,7 @@ function SupplierCatalogFolder({ supplier, onBack }: { supplier: Supplier; onBac
                 <tr key={p.id} className="hover:bg-steel-50">
                   <td className="mono-num px-3 py-2 text-steel-600">{p.code}</td>
                   <td className="px-3 py-2 text-ink">{p.description}</td>
-                  <td className="mono-num px-3 py-2 text-ink">{formatPrice(p.current_price, p.currency)}</td>
+                  <td className="mono-num px-3 py-2 text-ink">{formatPrice(p.current_price, p.currency)}{p.price_before_discount !== undefined && <p className="text-xs text-steel-600">Lista original: {formatPrice(p.price_before_discount, p.currency)} · descuento {p.discount}</p>}</td>
                   <td className="px-3 py-2">
                     <span className={p.active ? "text-success-500" : "text-steel-600"}>
                       {p.active ? "Activo" : "Inactivo"}
@@ -347,7 +347,7 @@ function EditProductForm({ product, onClose, onSaved }: { product: Product; onCl
             <input value={unit} onChange={(e) => setUnit(e.target.value)} className="w-full rounded border border-steel-200 px-3 py-2 text-sm focus:border-teal-500" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-steel-800">Precio</label>
+            <label className="mb-1 block text-xs font-medium text-steel-800">{product.discount_mode === "before_discount" ? "Precio neto de comparación" : "Precio"}</label>
             <input value={price} onChange={(e) => setPrice(e.target.value)} className="w-full rounded border border-steel-200 px-3 py-2 text-sm focus:border-teal-500" />
           </div>
         </div>

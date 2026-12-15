@@ -1,6 +1,6 @@
 import { canonicalHeader } from "./normalize";
 
-export type ColumnField = "alternateCode" | "base" | "packaging" | "code" | "description" | "price" | "offerPrice" | "unit" | "brand" | "ean" | "currency";
+export type ColumnField = "discount" | "alternateCode" | "base" | "packaging" | "code" | "description" | "price" | "offerPrice" | "unit" | "brand" | "ean" | "currency";
 
 /**
  * Alias conocidos por campo — portado de FILE_ALIASES en CompraCore, ampliado.
@@ -8,6 +8,7 @@ export type ColumnField = "alternateCode" | "base" | "packaging" | "code" | "des
  * (nunca se aplica sin pasar por la pantalla de confirmación).
  */
 const FIELD_ALIASES: Record<ColumnField, string[]> = {
+  discount: ["descuento", "dto", "dcto", "bonificacion", "desc 1"],
   alternateCode: ["codigo alternativo", "codigo respaldo", "codigo 2"],
   base: ["unidad de medida um", "base", "base cotizacion", "unidad cotizacion"],
   packaging: ["cantidad embalaje", "embalaje", "bulto"],
@@ -22,6 +23,7 @@ const FIELD_ALIASES: Record<ColumnField, string[]> = {
 };
 
 export interface ColumnMapping {
+  discount?: string;
   alternateCode?: string;
   base?: string;
   packaging?: string;
@@ -42,7 +44,7 @@ export function suggestColumnMapping(headers: string[]): ColumnMapping {
 
   (Object.keys(FIELD_ALIASES) as ColumnField[]).forEach((field) => {
     const aliases = FIELD_ALIASES[field];
-    const match = normalizedHeaders.find((h) => aliases.includes(h.norm));
+    const match = normalizedHeaders.find((h) => aliases.includes(h.norm) && !(field === "description" && /%/.test(h.original)));
     if (match) {
       mapping[field] = match.original;
     }

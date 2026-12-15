@@ -1,12 +1,17 @@
+import { catalogDiscount } from "./catalogDiscount";
+import { discountedAmount } from "./discounts";
 import { getDB, newId, nowISO } from "./db";
 import { parseDecimal } from "./normalize";
 import { importCurrency, type ImportMoneyOptions } from "./importMoney";
 import { selectSupplierPrice } from "./priceSelection";
 import type { ParsedFile } from "./fileParsing";
 import type { ColumnMapping } from "./columnMapping";
-import type { Currency, ImportReportRow, PriceListItem, SourceRow, SupplierColumnConfig } from "@/types/database";
+import type { DiscountMode, Currency, ImportReportRow, PriceListItem, SourceRow, SupplierColumnConfig } from "@/types/database";
 
 export interface SupplierImportOptions {
+  discountMode?: DiscountMode;
+  emptyDiscountIsZero?: boolean;
+  discountOffers?: boolean;
   useAlternateForConflicts?: boolean;
   ambiguousCodes?: string[];
   mode: "unit" | "quoted";
@@ -38,7 +43,7 @@ function packaging(description: string, raw: unknown): number | null {
 }
 export function importFingerprint(item: PriceListItem): string {
   return JSON.stringify([item.supplier_code, item.supplier_description, item.supplier_unit, item.supplier_brand,
-    item.parsed_price, item.supplier_currency, item.price_basis?.quoted_quantity ?? 1, item.price_basis?.packaging_quantity ?? packaging(item.supplier_description, ""), item.price_source ?? "normal", item.price_basis?.quantity_source === "unknown" ? "unknown" : item.price_basis?.quantity_source || parsePriceBase(item.price_basis?.original_base) !== null || isUnitPriceColumn(item.source_price_column) ? "explicit" : "unknown"]);
+    item.parsed_price, item.supplier_currency, item.price_basis?.quoted_quantity ?? 1, item.price_basis?.packaging_quantity ?? packaging(item.supplier_description, ""), item.price_source ?? "normal", item.discount ?? null, item.discount_mode ?? "informative", item.discount_applied ?? false, item.price_basis?.quantity_source === "unknown" ? "unknown" : item.price_basis?.quantity_source || parsePriceBase(item.price_basis?.original_base) !== null || isUnitPriceColumn(item.source_price_column) ? "explicit" : "unknown"]);
 }
 export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping, money: ImportMoneyOptions,
   options: SupplierImportOptions, currency: Currency, choices: ConflictChoices = {}): ImportRow[] {
@@ -57,6 +62,11 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       if (selected.error) throw Error(selected.error);
       const amount = parseDecimal(selected.raw, money.numberFormat, false);
       if (amount === null || !Number.isFinite(amount) || amount <= 0) throw Error("El precio debe ser mayor que cero.");
+      const discount = catalogDiscount(row, mapping.discount, source);
+      const applyDiscount = options.discountMode === "before_discount" && (selected.source !== "offer" || options.discountOffers === true);
+      if (options.discountMode === "before_discount" && !mapping.discount) throw Error("Elegí la columna Descuento para calcular el precio neto del proveedor.");
+      const netAmount = discountedAmount(amount, discount, applyDiscount ? "before_discount" : "informative", options.emptyDiscountIsZero);
+      if (netAmount <= 0) throw Error("El precio neto del proveedor debe ser mayor que cero.");
       const importedCurrency = importCurrency(selected.raw, row[mapping.currency ?? ""], currency, money);
       if (importedCurrency.error) throw Error(importedCurrency.error);
       const originalBase = String(row[mapping.base ?? ""] ?? "").trim();
@@ -70,9 +80,9 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
         id: newId(), price_list_id: "", supplier_code: code, supplier_description: description,
         supplier_unit: String(row[mapping.unit ?? ""] ?? "").trim(), supplier_brand: String(row[mapping.brand ?? ""] ?? "").trim(),
         supplier_currency: importedCurrency.currency, raw_price: String(selected.raw), price_source: selected.source,
-        source_price_column: selected.column, parsed_price: amount, parse_error: null,
+        source_price_column: selected.column, parsed_price: netAmount, parse_error: null, discount, discount_mode: options.discountMode ?? "informative", discount_applied: applyDiscount,
         price_basis: { quantity_source: unknownBase ? "unknown" : options.mode === "quoted" ? "column" : mapping.base || isUnitPriceColumn(mapping.price) ? "unit_price" : "unknown", mode: options.mode, quoted_quantity: quantity, original_base: originalBase,
-          packaging_quantity: packed, original_amount: amount, unit_price: amount / quantity },
+          packaging_quantity: packed, original_amount: amount, ...(applyDiscount ? { net_amount: netAmount } : {}), unit_price: netAmount / quantity },
         source_row: source, code_source: primary && !knownAmbiguous ? "primary" : "alternate",
         match_state: "not_found", match_level: null, match_score: null, matched_product_id: null,
         raw_data: row, created_at: nowISO(),
@@ -139,7 +149,7 @@ export function mappingFromConfig(config: SupplierColumnConfig | undefined, head
   const columns: ColumnMapping = { code: config.code_column ?? undefined, alternateCode: config.alternate_code_column ?? undefined,
     description: config.description_column ?? undefined, price: config.price_column ?? undefined, offerPrice: config.offer_price_column ?? undefined,
     unit: config.unit_column ?? undefined, brand: config.brand_column ?? undefined, ean: config.ean_column ?? undefined,
-    currency: config.currency_column ?? undefined, base: config.base_column ?? undefined, packaging: config.packaging_column ?? undefined };
+    discount: config.discount_column ?? undefined, currency: config.currency_column ?? undefined, base: config.base_column ?? undefined, packaging: config.packaging_column ?? undefined };
   return Object.fromEntries(Object.entries(columns).map(([key, value]) => [key, value && headers.includes(value) ? value : suggested[key as keyof ColumnMapping]]));
 }
 export async function persistSupplierImport(supplierId: string, fileName: string, rows: ImportRow[], mapping: ColumnMapping,
@@ -164,7 +174,7 @@ export async function persistSupplierImport(supplierId: string, fileName: string
       description_column: mapping.description ?? null, price_column: mapping.price ?? null, offer_price_column: mapping.offerPrice ?? null,
       unit_column: mapping.unit ?? null, currency_column: mapping.currency ?? null, brand_column: mapping.brand ?? null, ean_column: mapping.ean ?? null,
       base_column: mapping.base ?? null, packaging_column: mapping.packaging ?? null, price_mode: options.mode, base_rules: options.baseRules,
-      price_number_format: money.numberFormat, prefer_offer: money.preferOffer });
+      price_number_format: money.numberFormat, prefer_offer: money.preferOffer, discount_column: mapping.discount ?? null, discount_mode: options.discountMode ?? "informative", discount_empty_is_zero: options.emptyDiscountIsZero === true, discount_offers: options.discountOffers === true });
     await tx.done; return id;
   } catch (e) { try { tx.abort(); } catch { /* ya abortada */ } await tx.done.catch(() => undefined); throw e; }
 }

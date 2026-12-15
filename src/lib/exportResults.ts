@@ -1,4 +1,5 @@
 import { presentationReviewReason } from "./presentationReview";
+import { compareDiscounts } from "./discounts";
 import { resultStatus } from "./resultFilters";
 import { priceIssue } from "./pricePolicy";
 import { convertPresentationPrice } from "./presentationConversions";
@@ -67,7 +68,12 @@ const COLUMNS: ColumnDef[] = [
 ];
 
 export function addDetailedResultsSheet(workbook: ExcelJS.Workbook, rows: ExportRow[], title: string, sheetName: string): void {
-  const columns = [...COLUMNS, ...(rows.some(r => r.product?.discount !== null && r.product?.discount !== undefined) ? [{ header: "Descuento OneSoft (informativo)", width: 28, key: "catalog_discount" }] : [])];
+  const netComparison = rows.some(r => r.product?.discount_mode === "before_discount" || r.item.discount_applied || r.product?.discount_mode === "net" || r.item.discount_mode === "net");
+  const hasDiscount = rows.some(r => r.product?.discount != null || r.item.discount != null);
+  const columns = [...COLUMNS.map(c => netComparison && ["old_price", "new_price"].includes(c.key) ? { ...c, header: c.key === "old_price" ? "Anterior neto de comparación" : "Nuevo neto de comparación" } : c), ...(hasDiscount ? [{ header: netComparison ? "Descuento OneSoft" : "Descuento OneSoft (informativo)", width: 28, key: "catalog_discount" }] : []), ...(netComparison || rows.some(r => r.item.discount != null) ? [
+    { header: "Lista original OneSoft", width: 22, key: "catalog_list" }, { header: "Descuento proveedor", width: 22, key: "supplier_discount" },
+    { header: "Comparación descuentos", width: 48, key: "discount_change" }, { header: "Neto proveedor antes de presentación", width: 24, key: "supplier_net" },
+  ] : [])];
   const sheet = workbook.addWorksheet(sheetName, {
     views: [{ state: "frozen", ySplit: 3, showGridLines: false }],
   });
@@ -124,13 +130,22 @@ export function addDetailedResultsSheet(workbook: ExcelJS.Workbook, rows: Export
     excelRow.getCell(12).value = row.product?.currency ?? "";
     excelRow.getCell(13).value = issue ?? presentationReviewReason(row.item, row.product, row.change) ?? "";
     excelRow.getCell(14).value = conversion ? `x${conversion.supplier_quantity} → x${conversion.own_quantity}; dividir por ${conversion.supplier_quantity / conversion.own_quantity}` : "";
-    excelRow.getCell(15).value = row.item.parsed_price ?? row.item.raw_price;
+    excelRow.getCell(15).value = row.item.price_basis?.original_amount ?? row.item.parsed_price ?? row.item.raw_price;
     excelRow.getCell(15).numFmt = "#,##0.00";
     excelRow.getCell(16).value = row.item.price_source === "offer" ? "Oferta" : row.item.price_source === "normal" ? "Normal" : "";
     excelRow.getCell(17).value = row.item.source_price_column ?? "";
     excelRow.getCell(10).value = row.change ? CHANGE_STATUS_LABELS[row.change.status] ?? row.change.status : "";
 
-    if (columns.length > COLUMNS.length) { excelRow.getCell(18).value = row.product?.discount ?? ""; excelRow.getCell(18).numFmt = "@"; }
+    if (hasDiscount) { excelRow.getCell(18).value = row.product?.discount ?? ""; excelRow.getCell(18).numFmt = "@"; }
+
+    if (netComparison || rows.some(r => r.item.discount != null)) {
+      const start = 18 + Number(hasDiscount);
+      excelRow.getCell(start).value = row.product?.price_before_discount ?? null;
+      excelRow.getCell(start + 1).value = row.item.discount ?? "";
+      excelRow.getCell(start + 2).value = compareDiscounts(row.product?.discount, row.item.discount);
+      excelRow.getCell(start + 3).value = row.item.parsed_price;
+      excelRow.getCell(start).numFmt = "#,##0.00"; excelRow.getCell(start + 1).numFmt = "@"; excelRow.getCell(start + 3).numFmt = "#,##0.00";
+    }
 
     [5, 6, 7].forEach((col) => {
       excelRow.getCell(col).numFmt = row.product?.currency === "USD" ? '"USD" #,##0.00' : '"$" #,##0.00';
