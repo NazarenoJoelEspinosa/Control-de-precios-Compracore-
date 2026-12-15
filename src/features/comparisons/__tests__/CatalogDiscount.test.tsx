@@ -94,6 +94,7 @@ describe("descuento opcional de OneSoft", () => {
     vi.stubGlobal("window", { addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn() });
     await act(async () => { renderer = create(<MemoryRouter initialEntries={[`/comparisons/${id}`]}><Routes><Route path="/comparisons/:sessionId" element={<ResultsPage/>}/></Routes></MemoryRouter>); });
     expect(JSON.stringify(renderer!.toJSON())).toContain("Descuento OneSoft"); expect(JSON.stringify(renderer!.toJSON())).toContain("10%");
+    expect(JSON.stringify(renderer!.toJSON())).toContain("Sin descuento informado por el proveedor");
     await decidePriceChanges([changes[0].id], "approved"); changes = await priceChangesRepo.listBySession(id);
     const item = (await priceListItemsRepo.listByPriceList(list.id))[0];
     let blob: Blob | null = null;

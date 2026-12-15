@@ -150,7 +150,7 @@ export default function ResultsPage() {
   }
 
 
-  const showSupplierDiscount = rows.some(row => row.item.discount != null);
+  const showSupplierDiscount = rows.some(row => row.item.discount != null || row.product?.discount != null);
   const showDiscount = rows.some(row => row.product?.discount !== null && row.product?.discount !== undefined);
   const filtered = useMemo(() => {
     let result = rows.filter((row) => {

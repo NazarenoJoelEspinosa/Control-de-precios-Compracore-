@@ -9,10 +9,10 @@ import { supplierColumnConfigRepo, settingsRepo } from "@/lib/db";
 import type { PriceChange, PriceListItem, Supplier } from "@/types/database";
 import { formatPrice } from "@/lib/normalize";
 const labels: Record<keyof ColumnMapping, string> = {
-  discount: "Descuento del proveedor (opcional)",
   code: "Código principal", alternateCode: "Código alternativo (si falta el principal)", description: "Descripción",
   price: "Precio", offerPrice: "Precio de oferta", base: "Base de cotización", packaging: "Cantidad de embalaje",
   unit: "Unidad / presentación informada", currency: "Moneda", brand: "Marca", ean: "EAN",
+  discount: "Descuento del proveedor (opcional)",
 };
 export interface ImportSubmission {
   fileName: string; rows: ImportRow[]; mapping: ColumnMapping; money: ImportMoneyOptions; options: SupplierImportOptions;
