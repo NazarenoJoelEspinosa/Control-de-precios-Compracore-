@@ -36,7 +36,7 @@ export function presentationChange(product: Product, price: number, conversion: 
     final_new_price: null, old_currency: product.currency, new_currency: product.currency,
     diff_absolute: diff,
     diff_percent: product.current_price ? Math.round((diff / product.current_price) * 10000) / 100 : null,
-    status: "approved", decided_at: null,
+    status: "pending", decided_at: null,
   };
 }
 

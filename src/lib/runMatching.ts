@@ -1,3 +1,4 @@
+import { automaticUnitConversion, missingQuantityReason } from "./automaticQuantities";
 import { dictionaryConversions, dictionaryLookup, resolveDictionaryBase } from "./dictionaryConversions";
 import { comparePiece } from "./pieceIdentity";
 import { selectCatalogCandidates, matchSelectedItems } from "./catalogMatching";
@@ -158,7 +159,7 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
     const item: PriceListItem = { ...original, parsed_price: parsedPrice, parse_error: parseError,
       ...(selected ? { raw_price: String(selected.raw ?? ""), price_source: selected.source, source_price_column: selected.column } : {}),
       supplier_currency: original.supplier_currency === undefined ? supplier?.default_currency : original.supplier_currency,
-      comparison_error: dictionaryError, matched_presentations: undefined,
+      comparison_error: dictionaryError, matched_presentations: undefined, quantity_review: undefined,
       review_reason: result.presentationReason || (result.matchState === "not_found" ? "Sin coincidencia por código ni descripción suficiente." : ""),
       candidate_product_ids: result.candidates.map(c => c.product.id),
       presentation_limits: supplierPresentationLimits(supplier),
@@ -181,6 +182,12 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
     const matchedIds = item.matched_presentations?.map(c => c.product_id) ?? (item.matched_product_id ? [item.matched_product_id] : []);
     const attributeConflicts = matchedIds.flatMap(id => { const product = activeProducts.find(p => p.id === id); return product ? comparePiece(product, item, supplier?.family_equivalences).differences : []; });
     if (attributeConflicts.length) { item.match_state = "review"; item.review_reason = "Diferencias de identidad: " + [...new Set(attributeConflicts)].join("; "); }
+    if (!conversions?.length && item.matched_product_id && ["safe", "presentation_diff"].includes(item.match_state)) {
+      const product = productsById.get(item.matched_product_id) as Product;
+      const automatic = automaticUnitConversion(item, product);
+      if (automatic) { conversions = [automatic]; item.matched_presentations = conversions; }
+      else item.quantity_review = { [product.id]: missingQuantityReason(item, product) };
+    }
     updatedItems.push(item);
     if (item.match_state !== "safe") continue;
     const ids = conversions?.map(c => c.product_id) ?? [item.matched_product_id];
@@ -189,10 +196,7 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
       if (!product || priceIssue(item, product)) continue;
       const conversion = conversions?.find(c => c.product_id === id) ?? { product_id: product.id, supplier_quantity: item.price_basis?.quoted_quantity ?? 1, own_quantity: 1 };
       const change = presentationChange(product, parsedPrice!, conversion);
-      // Identificación automática no equivale a aprobación manual del precio.
-      // Conservar el comportamiento existente por defecto sólo para códigos coincidentes.
-      change.status = !item.price_basis && rawThresholds.auto_confirm_exact !== false &&
-        ["exact_code", "normalized_code"].includes(item.match_level ?? "") && !presentationReviewReason(item, product, change) ? "approved" : "pending";
+      change.status = "pending";
       if (change.diff_absolute !== 0 || conversions?.length) changesToCreate.push({ ...change,
         comparison_session_id: "", price_list_item_id: item.id });
     }

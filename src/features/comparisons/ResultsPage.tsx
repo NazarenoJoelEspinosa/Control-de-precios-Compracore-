@@ -1,4 +1,4 @@
-import { recalculateDictionary } from "@/lib/recalculateDictionary";
+import { resolveClearCases } from "@/lib/recalculateDictionary";
 import SupplierImport from "@/components/SupplierImport";
 import { applyComparisonSupplement } from "@/lib/comparisonSupplement";
 import { priceListsRepo } from "@/lib/db";
@@ -9,7 +9,7 @@ import { presentationReviewReason } from "@/lib/presentationReview";
 import { matchesResultFilters, resultStatus, type ResultView, type ReviewKind, type ExtraFilter } from "@/lib/resultFilters";
 import PresentationReview from "./PresentationReview";
 import { priceIssue } from "@/lib/pricePolicy";
-import { useEffect, useMemo, useState, useRef } from "react";
+import { Fragment, useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate, useParams, Link } from "react-router-dom";
 import clsx from "clsx";
 import { comparisonSessionsRepo, priceChangesRepo, priceListItemsRepo, productsRepo, suppliersRepo } from "@/lib/db";
@@ -98,9 +98,9 @@ export default function ResultsPage() {
     if (!sessionId || recalculating || deciding) return;
     setRecalculating(true); setDeciding(true); setActionError("");
     try {
-      const count = await recalculateDictionary(sessionId);
-      setSupplementNotice(`${count} presentaciones recalculadas. Revisá cantidades y variaciones antes de aprobar.`);
-      setSelected(null); await load(true);
+      const summary = await resolveClearCases(sessionId);
+      setSupplementNotice(`${summary.resolved} ${summary.resolved === 1 ? "caso resuelto" : "casos resueltos"} · ${summary.requiresReview} por revisar · ${summary.ready} ${summary.ready === 1 ? "listo" : "listos"} para aprobar · ${summary.unchanged} sin cambios. No se aprobó ningún precio.`);
+      setSelected(null); setPresentationReview(null); setView("review"); setReviewKind("all"); setSearch(""); setFilter("all"); await load(true);
     } catch (e) { setActionError(e instanceof Error ? e.message : "No se pudo recalcular."); }
     finally { setRecalculating(false); setDeciding(false); }
   }
@@ -260,7 +260,7 @@ export default function ResultsPage() {
       {actionError && <p role="alert" className="mb-3 rounded bg-danger-50 p-3 text-sm text-danger-500">{actionError}</p>}
       {session.status === "closed" && <p className="mb-4 rounded bg-teal-50 p-3 text-sm">Comparación finalizada. Los resultados se conservan para consultar y exportar. <Link className="font-semibold underline" to="/comparisons/new">Iniciar nueva actualización</Link></p>}
       <nav aria-label="Etapas de comparación" className="mb-4 flex flex-wrap items-center gap-2 text-sm"><span>Cargar lista → Verificar importación →</span><button className="underline" onClick={() => navigate(`/comparisons/${session.id}/review`)}>Identificar artículos</button><span>→</span><button className="underline" onClick={() => setPresentationReview({})}>Confirmar presentaciones</button><span>→</span><button className="underline" onClick={() => setView("pending")}>Aprobar precios</button></nav>
-      {!isClosed && <div className="mb-4 flex flex-wrap gap-3"><button className="rounded border border-teal-500 px-3 py-2 text-sm text-teal-600" onClick={() => setSupplement(!supplement)}>{supplement ? "Cerrar complemento" : "Agregar complemento a esta comparación"}</button><button className="rounded border px-3 py-2 text-sm" onClick={() => navigate(`/comparisons/${session.id}/review`)}>Revisar piezas y vínculos</button><button disabled={deciding || recalculating || isClosed} onClick={() => void recalculatePending()} className="mt-2 mr-2 rounded border border-teal-500 px-3 py-2 text-teal-600 disabled:opacity-50">{recalculating ? "Recalculando…" : "Recalcular pendientes con el diccionario"}</button></div>}
+      {!isClosed && <div className="mb-4 flex flex-wrap gap-3"><button className="rounded border border-teal-500 px-3 py-2 text-sm text-teal-600" onClick={() => setSupplement(!supplement)}>{supplement ? "Cerrar complemento" : "Agregar complemento a esta comparación"}</button><button className="rounded border px-3 py-2 text-sm" onClick={() => navigate(`/comparisons/${session.id}/review`)}>Revisar piezas y vínculos</button><button disabled={deciding || recalculating || isClosed} onClick={recalculatePending} className="mt-2 mr-2 rounded border border-teal-500 px-3 py-2 text-teal-600 disabled:opacity-50">{recalculating ? "Resolviendo…" : "Resolver casos claros"}</button></div>}
       {supplementNotice && <p role="status" className="mb-4 rounded bg-teal-50 p-3 text-sm">{supplementNotice}</p>}
       {supplement && supplierRecord && <section className="panel mb-4 p-5"><SupplierImport supplier={supplierRecord} existing={[...new Map(rows.map(r => [r.item.id, r.item])).values()]} changes={sessionChanges} actionLabel="Aplicar complemento" onApply={async input => { const result = await applyComparisonSupplement(session, input.fileName, input.rows); setSupplementNotice(`${result.added} filas nuevas, ${result.changed} modificadas, ${result.identical} idénticas. Los importes modificados quedan pendientes.`); setSupplement(false); await load(true); }}/></section>}
       {sourceList?.import_report && <details className="panel mb-4 p-3 text-xs"><summary>Informe de importación ({sourceList.import_report.length} filas verificadas)</summary><div className="mt-2 max-h-72 overflow-auto">{sourceList.import_report.filter(r => !["valid", "selected"].includes(r.status)).map((r, i) => <p key={i} className="border-t p-2">{r.source.sheet}, fila {r.source.row} · {r.code || "Sin código"} · {r.reason}<details><summary>Original</summary><pre className="whitespace-pre-wrap">{JSON.stringify(r.original, null, 2)}</pre></details></p>)}</div></details>}
@@ -357,7 +357,7 @@ export default function ResultsPage() {
           </thead>
           <tbody className="divide-y divide-steel-100">
             {visibleRows.map((row) => (
-              <tr key={`${row.item.id}::${row.product?.id ?? "none"}`} className="hover:bg-steel-50">
+              <Fragment key={`${row.item.id}::${row.product?.id ?? "none"}`}><tr className="hover:bg-steel-50">
                 <td className="px-3 py-2"></td>
                 <td className="max-w-xs truncate px-3 py-2 text-ink">
                   {row.product?.description ?? row.item.supplier_description}
@@ -381,6 +381,8 @@ export default function ResultsPage() {
 
                 </td>
               </tr>
+              {["identification", "presentations", "price"].includes(resultStatus(row)) && <tr><td colSpan={8} className="px-3 pb-2 text-xs text-amber-700">{priceIssue(row.item, row.product) || presentationReviewReason(row.item, row.product, row.change) || row.item.review_reason || "Falta confirmar qué artículo corresponde."}</td></tr>}
+              </Fragment>
             ))}
           </tbody>
         </table>
