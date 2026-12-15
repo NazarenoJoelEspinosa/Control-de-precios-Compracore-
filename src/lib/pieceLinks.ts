@@ -3,6 +3,7 @@ import { beginUndoAction } from "./undoHistory";
 import { comparisonStats } from "./comparisonStats";
 import { presentationChange, validateQuantities } from "./presentationConversions";
 import { comparePiece } from "./pieceIdentity";
+import { dictionaryConversions, explicitPriceBase } from "./dictionaryConversions";
 import { priceIssue } from "./pricePolicy";
 import type { ApprovalRecord, ComparisonSession, FamilyEquivalence, PresentationConversion, PriceChange, PriceListItem } from "@/types/database";
 export function approvalRecords(changes: PriceChange[], reason: string): ApprovalRecord[] {
@@ -10,13 +11,14 @@ export function approvalRecords(changes: PriceChange[], reason: string): Approva
     price: c.final_new_price ?? c.new_price, currency: c.new_currency, decided_at: c.decided_at, replaced_at: nowISO(), reason,
   }] : [])]);
 }
-export interface LinkRequest { itemId: string; conversions: PresentationConversion[]; exceptionReason?: string; confirmAttributeDifferences?: boolean; replaceAll?: boolean; singleProduct?: boolean }
+export interface LinkRequest { itemId: string; conversions: PresentationConversion[]; exceptionReason?: string; confirmAttributeDifferences?: boolean; replaceAll?: boolean; singleProduct?: boolean; confirmPriceBase?: boolean }
 function conversions(item: PriceListItem): PresentationConversion[] {
   return item.matched_presentations ?? (item.match_state === "safe" && item.matched_product_id ?
     [{ product_id: item.matched_product_id, supplier_quantity: item.price_basis?.quoted_quantity ?? 1, own_quantity: 1 }] : []);
 }
 /** Identidad, cantidades, memoria y resultados forman una sola operación reversible. */
 export async function savePieceLinks(session: ComparisonSession, requests: LinkRequest[], family?: FamilyEquivalence): Promise<void> {
+  requests = requests.map(r => ({ ...r, conversions: r.conversions.map(c => ({ ...c })) }));
   if (!requests.length) throw Error("Seleccioná al menos una pieza.");
   const requestedIds = requests.flatMap(r => r.conversions.map(c => c.product_id));
   if (!requestedIds.length || new Set(requestedIds).size !== requestedIds.length) throw Error("Cada artículo propio debe tener una sola relación activa.");
@@ -38,6 +40,17 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
     const byId = new Map(items.map(i => [i.id, i])), selected = new Set(requestedIds);
     const targets = new Map(requests.map(r => [r.itemId, r]));
     if (targets.size !== requests.length) throw Error("Reuní las presentaciones de un código proveedor en una sola ficha.");
+    const dictionary = await tx.objectStore("equivalences").index("bySupplier").getAll(current.supplier_id);
+    for (const request of requests) {
+      const item = byId.get(request.itemId);
+      if (!item || request.confirmPriceBase) continue;
+      const learned = dictionaryConversions(item, dictionary, new Set(products.keys()), supplier.ignore_et_prefix === true);
+      request.conversions = request.conversions.map(c => {
+        const prior = learned.find(p => p.product_id === c.product_id);
+        if (prior?.basis_conflict) throw Error("La base del Excel contradice el diccionario. Resolvé ambas bases en Revisar cantidades.");
+        return explicitPriceBase(item) === null && prior ? prior : c;
+      });
+    }
     const exceptionNotes = new Map<string,string>();
     for (const r of requests) {
       const item = byId.get(r.itemId);
@@ -46,7 +59,7 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
       const differences = r.conversions.flatMap(c => {
         const product = products.get(c.product_id);
         if (!product) throw Error("Los artículos deben estar activos y pertenecer al proveedor.");
-        if (item.price_basis && c.supplier_quantity !== item.price_basis.quoted_quantity) throw Error("La cantidad del proveedor contradice la base importada. Corregí la base en la importación.");
+        if (explicitPriceBase(item) !== null && c.supplier_quantity !== explicitPriceBase(item) && !r.confirmPriceBase) throw Error("La cantidad contradice la base del Excel. Confirmá la base elegida en Revisar cantidades.");
         const check = comparePiece(product, item, rules);
         if (family && !check.compatible) throw Error("El lote contiene atributos faltantes o incompatibles; revisá esa pieza individualmente.");
         return check.differences;
@@ -69,7 +82,7 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
     for (const item of affected) {
       const request = targets.get(item.id);
       const retained = request?.replaceAll ? [] : conversions(item).filter(c => !selected.has(c.product_id));
-      const next = [...retained, ...(request?.conversions ?? [])];
+      const next = [...retained, ...(request?.conversions.map(c => ({ product_id: c.product_id, supplier_quantity: c.supplier_quantity, own_quantity: c.own_quantity, source: "confirmed" as const })) ?? [])];
       const differences = request?.conversions.flatMap(c => comparePiece(products.get(c.product_id)!, item, rules).differences) ?? [];
       const updated: PriceListItem = { ...item, comparison_error: null, matched_presentations: next.length ? next : undefined,
         matched_product_id: next[0]?.product_id ?? null, match_state: next.length ? "safe" : "not_found",

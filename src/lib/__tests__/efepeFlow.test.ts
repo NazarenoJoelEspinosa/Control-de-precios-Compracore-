@@ -63,8 +63,12 @@ describe("importación Efepe", () => {
     expect(buildSupplierPreview(input, { ...mapping, price: "Unitario" }, money, options, "ARS")[0].reason).toContain("evitar dividir dos veces");
     expect(buildSupplierPreview(input, { ...mapping, price: "Unitario" }, money, { ...options, mode: "unit" }, "ARS")[0].item?.parsed_price).toBe(173.38);
   });
-  it("obliga a resolver bases vacías o desconocidas y mantiene mapeos anteriores de una sola columna", async () => {
-    for (const base of ["", "BULTO"]) expect(buildSupplierPreview(parsed([row("", "X", "100", base)]), mapping, money, options, "ARS")[0].status).toBe("error");
+  it("conserva bases desconocidas pendientes de diccionario y mantiene mapeos anteriores de una sola columna", async () => {
+    for (const base of ["", "BULTO"]) {
+      const pending = buildSupplierPreview(parsed([row("", "X", "100", base)]), mapping, money, options, "ARS")[0];
+      expect(pending.item?.price_basis?.quantity_source).toBe("unknown");
+      expect(pending.reason).toContain("Revisar cantidades");
+    }
     expect(buildSupplierPreview(parsed([row("", "X", "100", "")]), mapping, money, { mode: "quoted", baseRules: { "": 1000 } }, "ARS")[0].item?.price_basis?.quoted_quantity).toBe(1000);
     const f = await fixture(), config = await supplierColumnConfigRepo.get(f.supplier.id);
     expect(config?.alternate_code_column).toBe("Alternativo");

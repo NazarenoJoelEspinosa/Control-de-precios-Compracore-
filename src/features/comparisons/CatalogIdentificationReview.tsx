@@ -50,7 +50,7 @@ export default function CatalogIdentificationReview({ session, products, items, 
   const quantitiesValid = !!candidate && Number(supplierQuantity) > 0 && Number.isFinite(Number(supplierQuantity)) && active?.every(p => Number(quantity[p.id]) > 0 && Number.isFinite(Number(quantity[p.id])));
   function choose(item: PriceListItem) {
     setCandidate(item); setConfirmed(false); setException(false); setReason(""); setError("");
-    setSupplierQuantity(String(item.price_basis?.quoted_quantity ?? item.matched_presentations?.[0]?.supplier_quantity ?? 1));
+    setSupplierQuantity(String(item.matched_presentations?.[0]?.supplier_quantity ?? item.price_basis?.quoted_quantity ?? 1));
     setQuantity(Object.fromEntries((active ?? []).map(p => [p.id, String(item.matched_presentations?.find(c => c.product_id === p.id)?.own_quantity ?? ownPresentationQuantity(p) ?? "")])));
   }
   function next(defer = false) {
@@ -62,7 +62,7 @@ export default function CatalogIdentificationReview({ session, products, items, 
     if (!candidate || !active || !confirmed || busy) return;
     setBusy(true); setError("");
     try {
-      await savePieceLinks(session, [{ itemId: candidate.id, conversions: active.map(p => ({ product_id: p.id, supplier_quantity: Number(supplierQuantity), own_quantity: Number(quantity[p.id]) })), confirmAttributeDifferences: exception, exceptionReason: exception ? reason : undefined }]);
+      await savePieceLinks(session, [{ itemId: candidate.id, conversions: active.map(p => ({ product_id: p.id, supplier_quantity: Number(supplierQuantity), own_quantity: Number(quantity[p.id]) })), confirmPriceBase: true, confirmAttributeDifferences: exception, exceptionReason: exception ? reason : undefined }]);
       next(); await onRefresh();
     } catch (e) { setError(e instanceof Error ? e.message : "No se pudo guardar."); }
     finally { setBusy(false); }
@@ -90,14 +90,15 @@ export default function CatalogIdentificationReview({ session, products, items, 
         <div className="max-h-64 space-y-2 overflow-auto">{candidates.slice(0, limit).map(({ item, check: c }) => <div key={item.id} className="rounded border p-2 text-sm"><b>{item.supplier_code}</b> · {item.supplier_description}<p className="mt-1 font-semibold">{c.supplier.measures || "Medidas sin interpretar"}{c.supplier.head ? " · " + c.supplier.head : ""}</p>
           {!!c.differences.length && <p className="text-danger-500">{c.differences.join(" · ")}</p>}
           {!!c.missing.length && <p className="text-xs text-amber-600">Falta: {c.missing.join(", ")}</p>}
-          {active.map(p => { const conversion = item.matched_presentations?.find(c => c.product_id === p.id); return <PresentationPriceComparison key={p.id} compact product={p} item={item} supplierQuantity={item.price_basis?.quoted_quantity ?? conversion?.supplier_quantity} ownQuantity={conversion?.own_quantity ?? ownPresentationQuantity(p) ?? undefined}/>; })}
+          {active.map(p => { const conversion = item.matched_presentations?.find(c => c.product_id === p.id); return <PresentationPriceComparison key={p.id} compact product={p} item={item} supplierQuantity={conversion?.supplier_quantity ?? item.price_basis?.quoted_quantity} ownQuantity={conversion?.own_quantity ?? ownPresentationQuantity(p) ?? undefined}/>; })}
           <button disabled={busy} className="mt-2 rounded border px-3 py-1 font-semibold text-teal-600" onClick={() => choose(item)}>Identificar artículo: {item.supplier_code}</button>
         </div>)}</div>
         {candidates.length > limit && <button className="text-sm underline" onClick={() => setLimit(n => n + 20)}>Ver 20 candidatos más</button>}
         {candidate && <form className="space-y-3 rounded border border-teal-500 p-3" onSubmit={e => { e.preventDefault(); return save(); }}>
           <h3 className="font-semibold">Confirmar cantidades de la pieza</h3>
+          {candidate.matched_presentations?.filter(c => c.basis_conflict).map(c => <p key={c.product_id} role="alert" className="rounded bg-amber-50 p-2 text-sm">Base del Excel: {c.basis_conflict!.imported} unidades. Base del diccionario: {c.basis_conflict!.learned} unidades. Elegí la cantidad correcta antes de confirmar.</p>)}
           <p className="text-xs">Embalaje informado: {candidate.price_basis?.packaging_quantity ?? "sin informar"}. No determina la base del precio.</p>
-          <label className="block text-sm">Unidades que cubre el precio del proveedor<input aria-label="Base del precio proveedor" type="number" min="0" step="any" disabled={!!candidate.price_basis || busy} className="ml-2 w-28 rounded border p-2" value={supplierQuantity} onChange={e => { setSupplierQuantity(e.target.value); setConfirmed(false); }}/></label>
+          <label className="block text-sm">Unidades que cubre el precio del proveedor<input aria-label="Base del precio proveedor" type="number" min="0" step="any" disabled={busy} className="ml-2 w-28 rounded border p-2" value={supplierQuantity} onChange={e => { setSupplierQuantity(e.target.value); setConfirmed(false); }}/></label>
           {active.map(p => {
             return <label key={p.id} className="block rounded bg-teal-50 p-2 text-sm"><b>{p.code}</b> · Mi presentación
               <input aria-label={"Cantidad propia " + p.code} type="number" min="0" step="any" disabled={busy} className="ml-2 w-28 rounded border p-2" value={quantity[p.id] ?? ""} onChange={e => { setQuantity(q => ({ ...q, [p.id]: e.target.value })); setConfirmed(false); }}/>

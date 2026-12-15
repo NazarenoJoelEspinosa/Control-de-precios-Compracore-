@@ -1,3 +1,4 @@
+import { dictionaryConversions, dictionaryLookup, resolveDictionaryBase } from "./dictionaryConversions";
 import { comparePiece } from "./pieceIdentity";
 import { selectCatalogCandidates, matchSelectedItems } from "./catalogMatching";
 import { selectSupplierPrice } from "./priceSelection";
@@ -5,7 +6,7 @@ import { buildPrefixCodeIndex } from "./codePrefixes";
 import { presentationReviewReason, supplierPresentationLimits } from "./presentationReview";
 import { priceIssue } from "./pricePolicy";
 import { comparisonStats } from "./comparisonStats";
-import { learnedPresentations, presentationChange, ruleConversion } from "./presentationConversions";
+import { presentationChange, ruleConversion } from "./presentationConversions";
 import { normalizeCodeForMatch, normalizeText, parseDecimal } from "./normalize";
 import { buildProductIndexEntry, matchItem, type MatchDeps, type ProductForMatch, type MatchResult } from "./matching";
 import {
@@ -98,7 +99,7 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
   // Antes se guardaban como `supplier_code`, pero el motor buscaba
   // `supplierId::supplierCode`, por lo que las equivalencias aprendidas
   // nunca se recuperaban en la siguiente comparación.
-  const conversionsByCode = learnedPresentations(equivalencesForSupplier, new Set(activeProducts.map(p => p.id)));
+  const lookupConversions = dictionaryLookup(equivalencesForSupplier, new Set(activeProducts.map(p => p.id)), supplier?.ignore_et_prefix === true);
   const confirmedEquivalences = new Map<string, string>(
     equivalencesForSupplier
       .filter((e) => e.decision === "confirmed")
@@ -149,12 +150,15 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
     catch (error) { parseError = error instanceof Error ? error.message : "Precio inválido"; }
     const result = workerResults.matches[index];
     const discontinued = discontinuedCodes.has(original.supplier_code);
-    const learned = discontinued ? undefined : conversionsByCode.get(original.supplier_code);
-    let conversions = learned?.map(c => original.price_basis ? { ...c, supplier_quantity: original.price_basis.quoted_quantity } : c);
+    let dictionaryError: string | null = null;
+    let learned: ReturnType<typeof dictionaryConversions> | undefined = undefined;
+    try { learned = discontinued ? undefined : lookupConversions(original); }
+    catch (error) { dictionaryError = error instanceof Error ? error.message : "Diccionario inválido"; }
+    let conversions = learned?.length ? learned : undefined;
     const item: PriceListItem = { ...original, parsed_price: parsedPrice, parse_error: parseError,
       ...(selected ? { raw_price: String(selected.raw ?? ""), price_source: selected.source, source_price_column: selected.column } : {}),
       supplier_currency: original.supplier_currency === undefined ? supplier?.default_currency : original.supplier_currency,
-      comparison_error: null, matched_presentations: undefined,
+      comparison_error: dictionaryError, matched_presentations: undefined,
       review_reason: result.presentationReason || (result.matchState === "not_found" ? "Sin coincidencia por código ni descripción suficiente." : ""),
       candidate_product_ids: result.candidates.map(c => c.product.id),
       presentation_limits: supplierPresentationLimits(supplier),
@@ -166,14 +170,13 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
       const product = productsById.get(result.matchedProductId) as Product;
       try {
         const conversion = ruleConversion(rules, product, item);
-        if (conversion) conversions = [conversion];
+        if (conversion) conversions = resolveDictionaryBase(item, [conversion]);
       } catch (error) { item.comparison_error = error instanceof Error ? error.message : "Regla inválida"; }
     }
-    if (conversions && item.price_basis) conversions = conversions.map(c => ({ ...c, supplier_quantity: item.price_basis!.quoted_quantity }));
     if (conversions?.length) {
       item.matched_presentations = conversions;
       item.matched_product_id = conversions[0].product_id;
-      if (learned) { item.match_level = "equivalence"; item.match_score = 100; item.match_state = "safe"; }
+      if (learned?.length) { item.match_level = "equivalence"; item.match_score = 100; item.match_state = "safe"; }
     }
     const matchedIds = item.matched_presentations?.map(c => c.product_id) ?? (item.matched_product_id ? [item.matched_product_id] : []);
     const attributeConflicts = matchedIds.flatMap(id => { const product = activeProducts.find(p => p.id === id); return product ? comparePiece(product, item, supplier?.family_equivalences).differences : []; });

@@ -35,7 +35,7 @@ export default function PresentationConversionEditor({ session, item, onResolved
         const matched = active.find(p => p.id === item.matched_product_id);
         const suggested = matched ? active.filter(p => p.code === matched.code)
           : item.match_state === "presentation_diff" ? active.filter(p => item.candidate_product_ids?.includes(p.id)) : [];
-        const initialEntries = conversions.length ? conversions.map(c => ({ productId: c.product_id, supplierQuantity: String(item.price_basis?.quoted_quantity ?? c.supplier_quantity), ownQuantity: String(c.own_quantity) })) : suggested.map(p => ({ productId: p.id, supplierQuantity: quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(p.description, p.unit) }));
+        const initialEntries = conversions.length ? conversions.map(c => ({ productId: c.product_id, supplierQuantity: String(c.supplier_quantity), ownQuantity: String(c.own_quantity) })) : suggested.map(p => ({ productId: p.id, supplierQuantity: quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(p.description, p.unit) }));
         const preferred = active.find(p => p.id === preferredProductId);
         if (preferred && !initialEntries.some(e => e.productId === preferred.id)) initialEntries.push({ productId: preferred.id, supplierQuantity: initialEntries[0]?.supplierQuantity ?? quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(preferred.description, preferred.unit) });
         setEntries(initialEntries);
@@ -75,6 +75,7 @@ export default function PresentationConversionEditor({ session, item, onResolved
         try { if (item.parsed_price !== null) preview = convertPresentationPrice(item.parsed_price, Number(entry.supplierQuantity), Number(entry.ownQuantity)); } catch { /* Mostrar hasta completar cantidades válidas. */ }
         return <div key={entry.productId} className="space-y-2 rounded bg-white p-2">
           <p className="text-xs font-semibold">{product ? `${product.code} — ${product.description} (${product.unit || "sin unidad"})` : "Artículo ya no disponible: quitá esta relación"}</p>
+          {item.matched_presentations?.find(c => c.product_id === entry.productId)?.basis_conflict && <p role="alert" className="rounded bg-amber-50 p-2 text-xs">Base del Excel: {item.matched_presentations.find(c => c.product_id === entry.productId)!.basis_conflict!.imported} unidades. Base del diccionario: {item.matched_presentations.find(c => c.product_id === entry.productId)!.basis_conflict!.learned} unidades. Elegí la cantidad correcta abajo; guardar confirma esta elección.</p>}
           <p className="text-xs text-steel-600">Precio original del proveedor: {item.parsed_price !== null ? formatPrice(item.parsed_price, item.supplier_currency ?? product?.currency) : item.raw_price}</p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs">El precio del proveedor corresponde a<input aria-label={`Cantidad proveedor ${quantityLabel(product, index)}`} disabled={saving} type="number" min="0" step="any" value={entry.supplierQuantity} onChange={e => update(entry.productId, "supplierQuantity", e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
