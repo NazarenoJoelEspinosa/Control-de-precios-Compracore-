@@ -1,45 +1,37 @@
 import { explicitPriceBase } from "./dictionaryConversions";
-import { ownPresentationQuantity } from "./pieceIdentity";
-import { stripAccents } from "./normalize";
+import { ownQuantity, supplierPresentationQuantity, type QuantityReading } from "./presentationQuantity";
 import type { PresentationConversion, PriceListItem, Product } from "@/types/database";
 
-const unitLabel = /^(?:X\s*)?(?:1|U|UN|UNI|UNID\.?|UNIDAD(?:ES)?|PZA|PIEZA)$/i;
-const unitText = /\b(?:POR\s+UNIDAD|X\s*(?:U|UNID(?:AD)?|UNIDAD))\b/i;
-// Only individual tools, never screws, consumables, assortments or unspecified articles.
-const individualTool = /^\s*(REMACHADORA|TALADRO|AMOLADORA|MARTILLO|PINZA|ALICATE|TENAZA|CUTTER|SERRUCHO|SOPLETE|ENGRASADOR|ACEITERA|PALA|MORSA|DESTORNILLADOR|LLAVE|PISTOLA|CUCHARA|BARRETA|TIJERA|MOCHILA|BOLSO|CARGADOR|BATERIA|COMPRESOR)\b/i;
-function packaged(text: string): boolean {
-  return /\b(?:PACK|CAJA|BOLSA|BULTO|LOTE|DOCENA|JUEGO|SET|KIT|SURTIDO|BLISTER|ROLLO|BOBINA|PAR)\b/i.test(text) ||
-    /\b(?:X\s*(?:[2-9]|\d{2,})\s*(?:U\b|UN\b|UNID|UNIDAD)|\d+\s*(?:UNIDADES|UNID\.?|PCS|PIEZAS)\b|CANT\.?\s*\d+)/i.test(text) ||
-    /\bX\s*(?:[2-9]|\d{2,})\s*[*.)]*\s*$/i.test(text);
+export interface QuantityDecision { conversion: PresentationConversion | null; reason: string | null }
+export function automaticPresentationDecision(item: PriceListItem, product: Product): QuantityDecision {
+  if (!["safe", "presentation_diff"].includes(item.match_state) || item.matched_product_id !== product.id) return { conversion: null, reason: "Falta confirmar qué artículo corresponde antes de resolver sus cantidades." };
+  if (item.match_state === "presentation_diff" && !["exact_code", "normalized_code", "equivalence", "code_prefix"].includes(item.match_level ?? "")) return { conversion: null, reason: "Falta confirmar el vínculo del artículo; una presentación parecida no confirma su identidad." };
+  const own = ownQuantity(product), base = explicitPriceBase(item);
+  const supplier: QuantityReading = base !== null ? { quantity: base, indicated: true, dimension: supplierPresentationQuantity({ ...item, supplier_description: "", price_basis: undefined }).dimension } : supplierPresentationQuantity(item);
+  let ownCount = own.quantity, supplierCount = supplier.quantity;
+  if (own.reason && ownCount === null) return { conversion: null, reason: `Mi presentación: ${own.reason}` };
+  if (supplier.reason && supplierCount === null) return { conversion: null, reason: `Proveedor: ${supplier.reason} Confirmá cuántas unidades cubre el precio${ownCount === null ? " y cuántas incluye tu presentación" : ""}.` };
+  if (own.dimension || supplier.dimension) {
+    if (own.dimension !== supplier.dimension) return { conversion: null, reason: "Las unidades de medida no coinciden; confirmá la conversión en una misma unidad base." };
+  }
+  // Absence is the user's unit convention, not a number imported as an artificial 1.
+  if (!own.indicated && !supplier.indicated) { ownCount = 1; supplierCount = 1; }
+  else if (!own.indicated && supplierCount === 1 && !supplier.dimension) ownCount = 1;
+  else if (!supplier.indicated && ownCount === 1 && !own.dimension) supplierCount = 1;
+  if (supplierCount === null && ownCount === null) return { conversion: null, reason: "Falta confirmar cuántas unidades cubre el precio del proveedor y cuántas incluye tu presentación." };
+  if (supplierCount === null) return { conversion: null, reason: `Falta confirmar cuántas unidades cubre el precio del proveedor; tu presentación es x${ownCount}.` };
+  if (ownCount === null) return { conversion: null, reason: `El precio proveedor cubre ${supplierCount} unidad(es); falta confirmar cuántas unidades incluye tu presentación.` };
+  return { conversion: { product_id: product.id, supplier_quantity: supplierCount, own_quantity: ownCount,
+    source: supplierCount === 1 && ownCount === 1 ? "automatic_unit" : "automatic_quantity" }, reason: null };
 }
-function unitEvidence(description: string, unit: string, family: string | undefined): boolean {
-  const text = stripAccents(description);
-  if (packaged(text)) return false;
-  if (unit.trim()) return unitLabel.test(unit.trim());
-  return unitText.test(text) || !!family && individualTool.exec(text)?.[1].toUpperCase() === family;
+export function automaticPresentationConversion(item: PriceListItem, product: Product): PresentationConversion | null {
+  return automaticPresentationDecision(item, product).conversion;
 }
-
-/** No price proximity and no default 1 are evidence of identity or quantity. */
+/** Compatibility for the previous unit-only helper. */
 export function automaticUnitConversion(item: PriceListItem, product: Product): PresentationConversion | null {
-  if (item.match_state !== "safe") return null;
-  const ownFamily = individualTool.exec(stripAccents(product.description))?.[1].toUpperCase();
-  const supplierFamily = individualTool.exec(stripAccents(item.supplier_description))?.[1].toUpperCase();
-  const family = ownFamily === supplierFamily ? ownFamily : undefined;
-  const base = explicitPriceBase(item);
-  const unknownLabel = item.price_basis?.quantity_source === "unknown" && !!item.price_basis.original_base?.trim();
-  if ((base !== null && base !== 1) || unknownLabel) return null;
-  if (!unitEvidence(product.description, product.unit, family)) return null;
-  // A unit-price column is explicit even if packaging is also described.
-  if (base === 1 && item.supplier_unit.trim() && !unitLabel.test(item.supplier_unit.trim())) return null;
-  if (base !== 1 && !unitEvidence(item.supplier_description, item.supplier_unit, family)) return null;
-  return { product_id: product.id, supplier_quantity: 1, own_quantity: 1, source: "automatic_unit" };
+  const c = automaticPresentationConversion(item, product);
+  return c?.supplier_quantity === 1 && c.own_quantity === 1 ? c : null;
 }
-
 export function missingQuantityReason(item: PriceListItem, product: Product): string {
-  const base = explicitPriceBase(item);
-  const ownClear = ownPresentationQuantity(product) !== null || unitEvidence(product.description, product.unit, individualTool.exec(stripAccents(product.description))?.[1].toUpperCase());
-  if (item.price_basis?.original_base?.trim() && base === null) return `Base del proveedor «${item.price_basis.original_base}» sin resolver: confirmá cuántas unidades cubre el precio${ownClear ? "." : " y cuántas incluye tu presentación."}`;
-  if (base !== null && !ownClear) return `El precio proveedor cubre ${base} unidad(es); falta confirmar cuántas unidades incluye tu presentación.`;
-  if (base !== null) return `El precio proveedor cubre ${base} unidad(es); confirmá la conversión hacia tu presentación.`;
-  return ownClear ? "Falta confirmar cuántas unidades cubre el precio del proveedor." : "Falta confirmar cuántas unidades cubre el precio del proveedor y cuántas incluye tu presentación.";
+  return automaticPresentationDecision(item, product).reason ?? "Resolver casos claros aplica las cantidades detectadas sin aprobar el precio.";
 }

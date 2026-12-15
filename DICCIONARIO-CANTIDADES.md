@@ -4,13 +4,13 @@ Una base de cotización desconocida conserva la conversión confirmada de cada c
 
 Una columna de base conocida, una regla de base configurada o una columna explícitamente unitaria tienen procedencia registrada. Si contradicen una conversión aprendida, el caso queda en **Revisar cantidades** y muestra la base del Excel y la del diccionario. Elegir y guardar cantidades confirma la resolución para esa comparación; identificar por sí solo no aprueba el precio. La confirmación manual permite reconocer una variación real después de revisar las cantidades.
 
-Las bases vacías o desconocidas se conservan en la vista previa con un aviso. Se intentan resolver con el diccionario; sin una relación confirmada, exigen revisar cantidades. La vista previa no presenta un precio por unidad calculado con un `1` artificial.
+Las bases vacías o desconocidas se conservan en la vista previa con un aviso. Se intentan resolver con el diccionario y las cantidades declaradas. Si ninguno de los lados indica cantidad se aplica unidad → unidad; las bases desconocidas que sí se mencionan y los datos parciales sin resolver exigen revisión. La vista previa no presenta un precio por unidad calculado con un `1` artificial.
 
 Los límites de aumento y baja se evalúan sobre el precio convertido, también al reutilizar el diccionario. Sólo los resultados sin problemas de identidad, moneda, cantidades o variación aparecen en **Listos para aprobar**.
 
 ## Comparación abierta
 
-En resultados, usar **Resolver casos claros**. Aplica las conversiones confirmadas compatibles y calcula 1 → 1 para presentaciones claramente unitarias. No supone una unidad sólo porque falten datos: exige unidades explícitas o una herramienta individual identificada en ambas descripciones, sin indicios de pack o conjunto. Conserva aprobaciones, rechazos, precios editados y cantidades confirmadas manualmente en esta comparación. No modifica el diccionario ni mueve artículos que ya tienen otra relación activa. La escritura es atómica, repetirla no duplica resultados y se puede usar **Deshacer última acción**.
+En resultados, usar **Resolver casos claros**. Aplica las conversiones confirmadas compatibles y calcula con las cantidades declaradas de ambos lados, incluyendo x100 y juegos de 10. Si no hay cantidades en ninguno de los lados, aplica la convención unidad → unidad para cualquier artículo identificado. Si sólo se conoce una cantidad mayor a uno, exige el dato pendiente. No usa el embalaje del proveedor como base del precio. Conserva aprobaciones, rechazos, precios editados y cantidades confirmadas manualmente en esta comparación. No modifica el diccionario ni mueve artículos que ya tienen otra relación activa. La escritura es atómica, repetirla no duplica resultados y se puede usar **Deshacer última acción**.
 
 Los campos nuevos son opcionales: las listas anteriores se abren sin migración destructiva. Para registros antiguos, una base reconocible o una columna unitaria cuentan como información explícita; un `1` sin procedencia o con base desconocida conserva prioridad para el aprendizaje.
 
@@ -32,3 +32,6 @@ Al procesar una lista nueva se aplican estas mismas reglas. El botón de la comp
 Para probar después de publicar: abrir la comparación activa de Pronor y pulsar **Resolver casos claros**. Revisar el resumen y las filas restantes; pasar a **Listos para aprobar** para decidir los precios. Una remachadora cuyo precio no cambió pasa a **Sin cambios**, que no necesita aprobación. El botón nunca aprueba precios ni modifica el diccionario. También se conserva Deshacer última acción.
 
 Se consultaron los dos casos en la pantalla real de Pronor; las regresiones reproducen sus códigos, descripciones y presentaciones usando importes de prueba. La ejecución del botón sobre los datos reales queda para después de fusionar/publicar.
+
+
+El recorrido completo, las funciones que calculan cada estado y su cobertura están documentados en [FLUJO-REVISION-POR-EXCEPCION.md](FLUJO-REVISION-POR-EXCEPCION.md).

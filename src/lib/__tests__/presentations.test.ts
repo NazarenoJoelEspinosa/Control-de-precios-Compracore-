@@ -69,12 +69,13 @@ describe("Presentaciones por artículo", () => {
     expect(await equivalencesRepo.listForSupplier("s1")).toHaveLength(0);
     expect(await priceListItemsRepo.listByPriceList(session.price_list_id)).toEqual(before);
   });
-  it("no inventa conversiones para equivalencias viejas ni para otro proveedor", async () => {
+  it("deduce cantidades declaradas sin atribuirlas a equivalencias viejas ni a otro proveedor", async () => {
     const { products, session, item } = await fixture();
     await equivalencesRepo.confirm("s1", "CAJA", products[0].id);
     const next = await newList();
     const id = await runMatchingForPriceList(next.id, "s1");
-    expect((await priceListItemsRepo.listByPriceList(next.id))[0].matched_presentations).toBeUndefined();
+    expect((await priceListItemsRepo.listByPriceList(next.id))[0].matched_presentations?.[0]).toMatchObject({ supplier_quantity: 1000, own_quantity: 100, source: "automatic_quantity" });
+    expect((await equivalencesRepo.listForSupplier("s1"))[0].supplier_quantity).toBeUndefined();
     await savePresentations(session, item, [{ product_id: products[0].id, supplier_quantity: 1000, own_quantity: 100 }]);
     const s2 = await productsRepo.upsertByCode("s2", { code: "CAJA", description: "Tornillo x1000", unit: "x1000", brand: "", currency: "ARS", current_price: 900, active: true });
     const db = await getDB();

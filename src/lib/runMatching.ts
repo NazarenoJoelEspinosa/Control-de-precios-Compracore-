@@ -1,4 +1,4 @@
-import { automaticUnitConversion, missingQuantityReason } from "./automaticQuantities";
+import { automaticPresentationConversion, missingQuantityReason } from "./automaticQuantities";
 import { dictionaryConversions, dictionaryLookup, resolveDictionaryBase } from "./dictionaryConversions";
 import { comparePiece } from "./pieceIdentity";
 import { selectCatalogCandidates, matchSelectedItems } from "./catalogMatching";
@@ -184,8 +184,8 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
     if (attributeConflicts.length) { item.match_state = "review"; item.review_reason = "Diferencias de identidad: " + [...new Set(attributeConflicts)].join("; "); }
     if (!conversions?.length && item.matched_product_id && ["safe", "presentation_diff"].includes(item.match_state)) {
       const product = productsById.get(item.matched_product_id) as Product;
-      const automatic = automaticUnitConversion(item, product);
-      if (automatic) { conversions = [automatic]; item.matched_presentations = conversions; }
+      const automatic = automaticPresentationConversion(item, product);
+      if (automatic) { conversions = [automatic]; item.matched_presentations = conversions; item.match_state = "safe"; item.review_reason = ""; }
       else item.quantity_review = { [product.id]: missingQuantityReason(item, product) };
     }
     updatedItems.push(item);

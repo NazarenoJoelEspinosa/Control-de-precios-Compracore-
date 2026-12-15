@@ -98,7 +98,7 @@ export interface PresentationConversion {
   product_id: string;
   supplier_quantity: number;
   own_quantity: number;
-  source?: "dictionary" | "confirmed" | "automatic_unit";
+  source?: "dictionary" | "confirmed" | "automatic_unit" | "automatic_quantity";
   basis_conflict?: { imported: number; learned: number };
 }
 

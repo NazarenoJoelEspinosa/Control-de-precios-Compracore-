@@ -75,14 +75,14 @@ describe("Pronor: resolver cantidades claras", () => {
     expect(await f.db.getAll("equivalences")).toEqual(memory);
     expect((await f.db.getAll("priceChanges")).every(c => c.status === "pending")).toBe(true);
   });
-  it("no inventa 1 → 1 para tornillos sin base; explica exactamente ambas cantidades faltantes", async () => {
+  it("no inventa la base de un embalaje indefinido y permite confirmarla manualmente", async () => {
     const p = { ...riveter, id: "unknown", code: "TOR", description: "TORNILLO ZINCADO", unit: "" };
     const db = await getDB(); await db.put("products", p);
-    const source = { ...row("u", "TOR", "TORNILLO ZINCADO", 100), matched_product_id: p.id };
+    const source = { ...row("u", "TOR", "TORNILLO ZINCADO CAJA", 100), matched_product_id: p.id };
     const f = await fixture([source]);
     const current = await result(f.id, "u", p);
     expect(resultStatus(current)).toBe("presentations");
-    expect(presentationReviewReason(current.item, p, current.change)).toContain("precio del proveedor y cuántas incluye tu presentación");
+    expect(presentationReviewReason(current.item, p, current.change)).toContain("precio y cuántas incluye tu presentación");
     expect(await resolveClearCases(f.id)).toMatchObject({ resolved: 0, requiresReview: 1, ready: 0 });
     if (current.change) await expect(decidePriceChanges([current.change.id], "approved")).rejects.toThrow("presentación");
     await savePresentations(f.session, current.item, [{ product_id: p.id, supplier_quantity: 100, own_quantity: 1 }]);
@@ -148,13 +148,14 @@ describe("Pronor: resolver cantidades claras", () => {
   });
   it("distingue cuál de las dos cantidades falta confirmar", () => {
     const generic = { ...riveter, description: "ARTICULO", unit: "" };
-    const knownBase = { ...riveterRow, supplier_description: "ARTICULO", price_basis: { ...riveterRow.price_basis!, quantity_source: "column" as const, original_base: "Unidades" } };
-    expect(missingQuantityReason(knownBase, generic)).toBe("El precio proveedor cubre 1 unidad(es); falta confirmar cuántas unidades incluye tu presentación.");
-    expect(missingQuantityReason({ ...riveterRow, supplier_description: "ARTICULO" }, { ...generic, unit: "U" })).toBe("Falta confirmar cuántas unidades cubre el precio del proveedor.");
+    const knownBase = { ...riveterRow, supplier_description: "ARTICULO", price_basis: { ...riveterRow.price_basis!, quantity_source: "column" as const, original_base: "UN.01000", quoted_quantity: 1000 } };
+    expect(missingQuantityReason(knownBase, generic)).toBe("El precio proveedor cubre 1000 unidad(es); falta confirmar cuántas unidades incluye tu presentación.");
+    expect(missingQuantityReason({ ...riveterRow, supplier_description: "ARTICULO" }, { ...generic, unit: "x100" })).toBe("Falta confirmar cuántas unidades cubre el precio del proveedor; tu presentación es x100.");
   });
-  it("usa evidencia de unidad, nunca el precio o sólo la ausencia de un pack", () => {
+  it("usa cantidades declaradas o la convención sin cantidades, nunca la cercanía de precios", () => {
     expect(automaticUnitConversion(riveterRow, riveter)?.supplier_quantity).toBe(1);
-    for (const description of ["Remachadora kit 2 piezas", "Remachadora x100", "Remachadora x 100u EMTOP", "Remachadora caja", "Remachadora por par", "Repuesto para remachadora"]) expect(automaticUnitConversion({ ...riveterRow, supplier_description: description }, riveter)).toBeNull();
+    for (const description of ["Remachadora kit 2 piezas", "Remachadora x100", "Remachadora x 100u EMTOP", "Remachadora caja", "Remachadora por par"]) expect(automaticUnitConversion({ ...riveterRow, supplier_description: description }, riveter)).toBeNull();
+    expect(automaticUnitConversion({ ...riveterRow, supplier_description: "Repuesto para remachadora" }, riveter)).toMatchObject({ supplier_quantity: 1, own_quantity: 1 });
     expect(automaticUnitConversion({ ...riveterRow, supplier_unit: "kg" }, riveter)).toBeNull();
     expect(automaticUnitConversion({ ...riveterRow, match_state: "review" }, riveter)).toBeNull();
     expect(automaticUnitConversion({ ...riveterRow, supplier_description: "ARANDELA", supplier_unit: "U" }, { ...riveter, description: "ARANDELA", unit: "U" })).toMatchObject({ supplier_quantity: 1, own_quantity: 1 });

@@ -1,6 +1,6 @@
 import { getDB, newId, nowISO } from "./db";
 import { dictionaryLookup } from "./dictionaryConversions";
-import { automaticUnitConversion, missingQuantityReason } from "./automaticQuantities";
+import { automaticPresentationConversion, missingQuantityReason } from "./automaticQuantities";
 import { presentationChange } from "./presentationConversions";
 import { supplierPresentationLimits } from "./presentationReview";
 import { priceIssue } from "./pricePolicy";
@@ -57,7 +57,7 @@ export async function resolveClearCases(sessionId: string): Promise<ClearCasesSu
         if (otherOwner) { quantityReview[id] = "Este artículo tiene otro vínculo activo; elegí qué fila del proveedor corresponde."; if (current) resolved.push(current); continue; }
         if (dictionaryError) { quantityReview[id] = dictionaryError; if (current) resolved.push(current); continue; }
         const memory = learned.find(c => c.product_id === id);
-        const conversion = memory ?? (current && current.source !== "automatic_unit" ? current : automaticUnitConversion(item, product));
+        const conversion = memory ?? (current && !["automatic_unit", "automatic_quantity"].includes(current.source ?? "") ? current : automaticPresentationConversion(item, product));
         if (conversion) {
           resolved.push(conversion); delete quantityReview[id];
           const group = owners.get(id) ?? new Set<string>(); group.add(item.id); owners.set(id, group);
@@ -80,6 +80,9 @@ export async function resolveClearCases(sessionId: string): Promise<ClearCasesSu
         item.match_state = differences.length ? "review" : "safe";
         item.match_level = "equivalence"; item.match_score = 100;
         item.review_reason = differences.length ? "Diferencias de identidad: " + [...new Set(differences)].join("; ") : "";
+      }
+      if (item.match_state === "presentation_diff" && ["exact_code", "normalized_code", "equivalence", "code_prefix"].includes(item.match_level ?? "") && resolved.length && !Object.keys(quantityReview).length && resolved.every(c => !c.basis_conflict) && !priceIssue(item, products.get(resolved[0].product_id) ?? null)) {
+        item.match_state = "safe"; item.review_reason = "";
       }
       // Do not rewrite rows consisting exclusively of prior decisions or manual confirmations.
       const eligible = [...targetIds].some(id => !protectedIds.has(id) && existing.find(c => c.product_id === id)?.source !== "confirmed");
