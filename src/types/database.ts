@@ -12,7 +12,7 @@ export type Currency = "ARS" | "USD";
 
 export interface FamilyEquivalence { id: string; own_label: string; supplier_label: string; created_at: string }
 export interface SourceRow { sheet: string; row: number; formatted?: Record<string, string> }
-export interface PriceBasis { mode: "unit" | "quoted"; quoted_quantity: number; packaging_quantity: number | null; original_base: string; original_amount: number; unit_price: number }
+export interface PriceBasis { quantity_source?: "column" | "unit_price" | "unknown"; mode: "unit" | "quoted"; quoted_quantity: number; packaging_quantity: number | null; original_base: string; original_amount: number; unit_price: number }
 export interface ImportReportRow { source: SourceRow; code: string; original: Record<string, unknown>; status: string; reason: string }
 export interface ApprovalRecord { price: number; currency: Currency; decided_at: string | null; replaced_at: string; reason: string }
 
@@ -98,6 +98,8 @@ export interface PresentationConversion {
   product_id: string;
   supplier_quantity: number;
   own_quantity: number;
+  source?: "dictionary" | "confirmed";
+  basis_conflict?: { imported: number; learned: number };
 }
 
 export interface PriceListItem {

@@ -38,7 +38,7 @@ function packaging(description: string, raw: unknown): number | null {
 }
 export function importFingerprint(item: PriceListItem): string {
   return JSON.stringify([item.supplier_code, item.supplier_description, item.supplier_unit, item.supplier_brand,
-    item.parsed_price, item.supplier_currency, item.price_basis?.quoted_quantity ?? 1, item.price_basis?.packaging_quantity ?? packaging(item.supplier_description, ""), item.price_source ?? "normal"]);
+    item.parsed_price, item.supplier_currency, item.price_basis?.quoted_quantity ?? 1, item.price_basis?.packaging_quantity ?? packaging(item.supplier_description, ""), item.price_source ?? "normal", item.price_basis?.quantity_source === "unknown" ? "unknown" : item.price_basis?.quantity_source || parsePriceBase(item.price_basis?.original_base) !== null || isUnitPriceColumn(item.source_price_column) ? "explicit" : "unknown"]);
 }
 export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping, money: ImportMoneyOptions,
   options: SupplierImportOptions, currency: Currency, choices: ConflictChoices = {}): ImportRow[] {
@@ -61,17 +61,17 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       if (importedCurrency.error) throw Error(importedCurrency.error);
       const originalBase = String(row[mapping.base ?? ""] ?? "").trim();
       const quotedBase = mapping.base ? parsePriceBase(originalBase, options.baseRules) : options.mode === "unit" ? 1 : null;
-      if (!quotedBase) throw Error(`Base de cotización vacía o desconocida: «${originalBase}». Indicá cuántas unidades cubre.`);
-      if (options.mode === "quoted" && quotedBase > 1 && isUnitPriceColumn(mapping.price)) throw Error("La columna elegida indica precio unitario y la base indica varias unidades. Elegí Precio unitario para evitar dividir dos veces.");
+      const unknownBase = !quotedBase;
+      if (options.mode === "quoted" && quotedBase !== null && quotedBase > 1 && isUnitPriceColumn(mapping.price)) throw Error("La columna elegida indica precio unitario y la base indica varias unidades. Elegí Precio unitario para evitar dividir dos veces.");
       const packed = packaging(description, row[mapping.packaging ?? ""]);
       if (mapping.packaging && String(row[mapping.packaging] ?? "").trim() && !packed) throw Error("Cantidad de embalaje inválida.");
-      const quantity = options.mode === "unit" ? 1 : quotedBase;
+      const quantity = options.mode === "unit" ? 1 : quotedBase ?? 1;
       result.item = {
         id: newId(), price_list_id: "", supplier_code: code, supplier_description: description,
         supplier_unit: String(row[mapping.unit ?? ""] ?? "").trim(), supplier_brand: String(row[mapping.brand ?? ""] ?? "").trim(),
         supplier_currency: importedCurrency.currency, raw_price: String(selected.raw), price_source: selected.source,
         source_price_column: selected.column, parsed_price: amount, parse_error: null,
-        price_basis: { mode: options.mode, quoted_quantity: quantity, original_base: originalBase,
+        price_basis: { quantity_source: unknownBase ? "unknown" : options.mode === "quoted" ? "column" : mapping.base || isUnitPriceColumn(mapping.price) ? "unit_price" : "unknown", mode: options.mode, quoted_quantity: quantity, original_base: originalBase,
           packaging_quantity: packed, original_amount: amount, unit_price: amount / quantity },
         source_row: source, code_source: primary && !knownAmbiguous ? "primary" : "alternate",
         match_state: "not_found", match_level: null, match_score: null, matched_product_id: null,
@@ -79,6 +79,7 @@ export function buildSupplierPreview(parsed: ParsedFile, mapping: ColumnMapping,
       };
       result.status = primary && !knownAmbiguous ? "valid" : "alternate";
       result.reason = knownAmbiguous ? "Se conserva el código alternativo aprendido porque " + primary + " es un código principal ambiguo." : primary ? "" : "Se usa el código alternativo porque el principal está vacío.";
+      if (result.item.price_basis?.quantity_source === "unknown") result.reason += ` Base de cotización vacía o desconocida: «${originalBase}». Se recuperará del diccionario o quedará en Revisar cantidades; 1 es sólo un respaldo.`;
     } catch (e) { result.status = "error"; result.reason = e instanceof Error ? e.message : "Fila inválida"; }
     return result;
   });

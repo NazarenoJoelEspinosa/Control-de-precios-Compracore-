@@ -1,3 +1,4 @@
+import { resolveDictionaryBase } from "./dictionaryConversions";
 import { getDB, newId, nowISO } from "./db";
 import { acceptedImportRows, importFingerprint, importReport, type ImportRow } from "./supplierImport";
 import { comparisonStats } from "./comparisonStats";
@@ -33,7 +34,7 @@ export async function applyComparisonSupplement(session: ComparisonSession, file
       if (old && importFingerprint(old) === importFingerprint(row.item!)) { identical++; continue; }
       const source = row.item!;
       const item: PriceListItem = old ? { ...old, ...source, id: old.id, price_list_id: current.price_list_id, created_at: old.created_at,
-        matched_product_id: old.matched_product_id, matched_presentations: old.matched_presentations?.map(c => ({ ...c, supplier_quantity: source.price_basis?.quoted_quantity ?? c.supplier_quantity })),
+        matched_product_id: old.matched_product_id, matched_presentations: old.matched_presentations ? resolveDictionaryBase(source, old.matched_presentations) : undefined,
         match_state: old.match_state, match_level: old.match_level, match_score: old.match_score,
         measure_exception: old.measure_exception, candidate_product_ids: old.candidate_product_ids, presentation_limits: old.presentation_limits,
         review_reason: old.review_reason, comparison_error: null,

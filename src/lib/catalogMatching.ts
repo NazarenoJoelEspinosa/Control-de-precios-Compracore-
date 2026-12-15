@@ -45,13 +45,16 @@ export function selectCatalogCandidates(products: Product[], items: PriceListIte
   const { deps, tokens } = supplierIndex(available, options.ignorePrefix);
   const byCode = new Map<string, PriceListItem[]>();
   for (const item of available) { const group = byCode.get(item.supplier_code); if (group) group.push(item); else byCode.set(item.supplier_code, [item]); }
+  const aliases = new Map<string, PriceListItem[]>();
+  if (options.ignorePrefix) for (const item of available) { const key = baseCode(item.supplier_code), group = aliases.get(key) ?? []; group.push(item); aliases.set(key, group); }
+  const matchingRows = (code: string) => (options.ignorePrefix ? aliases.get(baseCode(code)) : byCode.get(code)) ?? [];
   const memories = new Map<string, Equivalence[]>();
   for (const e of equivalences) { const group = memories.get(e.product_id); if (group) group.push(e); else memories.set(e.product_id, [e]); }
   const productIdsByItem = new Map<string, string[]>(), candidatesByProduct: Record<string, string[]> = {};
   for (const product of products.filter(p => p.active)) {
     const memory = (memories.get(product.id) ?? []).filter(e => e.supplier_id === product.supplier_id);
-    const learned = memory.filter(e => e.decision === "confirmed").flatMap(e => byCode.get(e.supplier_code) ?? []);
-    const rejected = new Set(memory.filter(e => e.decision === "rejected").flatMap(e => byCode.get(e.supplier_code) ?? []).map(i => `${product.supplier_id}::${product.code}::${i.id}`));
+    const learned = memory.filter(e => e.decision === "confirmed").flatMap(e => matchingRows(e.supplier_code));
+    const rejected = new Set(memory.filter(e => e.decision === "rejected").flatMap(e => matchingRows(e.supplier_code)).map(i => `${product.supplier_id}::${product.code}::${i.id}`));
     const incoming = { supplier_code: product.code, supplier_description: product.description, supplier_brand: product.brand, supplier_unit: product.unit };
     const queryDeps = { ...deps, rejectedEquivalences: rejected, maxCandidates: options.maxCandidates, enableCodeFamily: options.enableCodeFamily };
     // Códigos y memoria resuelven sin recorrer tokens comunes ni puntuar texto.

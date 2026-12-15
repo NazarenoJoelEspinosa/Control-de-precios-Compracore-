@@ -1,3 +1,4 @@
+import { recalculateDictionary } from "@/lib/recalculateDictionary";
 import SupplierImport from "@/components/SupplierImport";
 import { applyComparisonSupplement } from "@/lib/comparisonSupplement";
 import { priceListsRepo } from "@/lib/db";
@@ -57,6 +58,7 @@ function numericSortValue(v: number | null, ascending: boolean): number {
 export default function ResultsPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
+  const [recalculating, setRecalculating] = useState(false);
   const [supplement, setSupplement] = useState(false);
   const [supplierRecord, setSupplierRecord] = useState<Supplier | null>(null);
   const [sourceList, setSourceList] = useState<PriceList | null>(null);
@@ -91,6 +93,17 @@ export default function ResultsPage() {
     window.addEventListener("pricecore:restored", restored);
     return () => window.removeEventListener("pricecore:restored", restored);
   }, [sessionId]);
+
+  async function recalculatePending() {
+    if (!sessionId || recalculating) return;
+    setRecalculating(true); setActionError("");
+    try {
+      const count = await recalculateDictionary(sessionId);
+      setSupplementNotice(`${count} presentaciones recalculadas. Revisá cantidades y variaciones antes de aprobar.`);
+      setSelected(null); await load(true);
+    } catch (e) { setActionError(e instanceof Error ? e.message : "No se pudo recalcular."); }
+    finally { setRecalculating(false); }
+  }
 
   async function load(background = false) {
     if (!sessionId) return;
@@ -247,7 +260,7 @@ export default function ResultsPage() {
       {actionError && <p role="alert" className="mb-3 rounded bg-danger-50 p-3 text-sm text-danger-500">{actionError}</p>}
       {session.status === "closed" && <p className="mb-4 rounded bg-teal-50 p-3 text-sm">Comparación finalizada. Los resultados se conservan para consultar y exportar. <Link className="font-semibold underline" to="/comparisons/new">Iniciar nueva actualización</Link></p>}
       <nav aria-label="Etapas de comparación" className="mb-4 flex flex-wrap items-center gap-2 text-sm"><span>Cargar lista → Verificar importación →</span><button className="underline" onClick={() => navigate(`/comparisons/${session.id}/review`)}>Identificar artículos</button><span>→</span><button className="underline" onClick={() => setPresentationReview({})}>Confirmar presentaciones</button><span>→</span><button className="underline" onClick={() => setView("pending")}>Aprobar precios</button></nav>
-      {!isClosed && <div className="mb-4 flex gap-3"><button className="rounded border border-teal-500 px-3 py-2 text-sm text-teal-600" onClick={() => setSupplement(!supplement)}>{supplement ? "Cerrar complemento" : "Agregar complemento a esta comparación"}</button><button className="rounded border px-3 py-2 text-sm" onClick={() => navigate(`/comparisons/${session.id}/review`)}>Revisar piezas y vínculos</button></div>}
+      {!isClosed && <div className="mb-4 flex flex-wrap gap-3"><button className="rounded border border-teal-500 px-3 py-2 text-sm text-teal-600" onClick={() => setSupplement(!supplement)}>{supplement ? "Cerrar complemento" : "Agregar complemento a esta comparación"}</button><button className="rounded border px-3 py-2 text-sm" onClick={() => navigate(`/comparisons/${session.id}/review`)}>Revisar piezas y vínculos</button><button disabled={deciding || recalculating || isClosed} onClick={() => void recalculatePending()} className="mt-2 mr-2 rounded border border-teal-500 px-3 py-2 text-teal-600 disabled:opacity-50">{recalculating ? "Recalculando…" : "Recalcular pendientes con el diccionario"}</button></div>}
       {supplementNotice && <p role="status" className="mb-4 rounded bg-teal-50 p-3 text-sm">{supplementNotice}</p>}
       {supplement && supplierRecord && <section className="panel mb-4 p-5"><SupplierImport supplier={supplierRecord} existing={[...new Map(rows.map(r => [r.item.id, r.item])).values()]} changes={sessionChanges} actionLabel="Aplicar complemento" onApply={async input => { const result = await applyComparisonSupplement(session, input.fileName, input.rows); setSupplementNotice(`${result.added} filas nuevas, ${result.changed} modificadas, ${result.identical} idénticas. Los importes modificados quedan pendientes.`); setSupplement(false); await load(true); }}/></section>}
       {sourceList?.import_report && <details className="panel mb-4 p-3 text-xs"><summary>Informe de importación ({sourceList.import_report.length} filas verificadas)</summary><div className="mt-2 max-h-72 overflow-auto">{sourceList.import_report.filter(r => !["valid", "selected"].includes(r.status)).map((r, i) => <p key={i} className="border-t p-2">{r.source.sheet}, fila {r.source.row} · {r.code || "Sin código"} · {r.reason}<details><summary>Original</summary><pre className="whitespace-pre-wrap">{JSON.stringify(r.original, null, 2)}</pre></details></p>)}</div></details>}
@@ -315,7 +328,7 @@ export default function ResultsPage() {
         </details>
         {view === "review" && reviewKind === "presentations" && presentationReviewCount > 0 && <button disabled={isClosed} onClick={() => setPresentationReview({})} className="rounded bg-amber-600 px-3 py-2 text-xs font-semibold text-white">Revisar presentaciones una por una</button>}
         {view === "review" && reviewKind === "identification" && pendingReviewCount > 0 && !isClosed && <Link to={`/comparisons/${session.id}/review`} className="inline-block rounded bg-amber-600 px-3 py-2 text-xs font-semibold text-white">Identificar uno por uno</Link>}
-        <details className="text-xs text-steel-600"><summary className="cursor-pointer">Datos del proveedor y configuración</summary><p className="mt-2">Lista original: {session.total_items.toLocaleString("es-AR")} filas. «Lista completa» incluye artículos que no vendés. Un resultado puede representar una presentación propia de esa fila.</p><p className="mt-2">Avisos desde +{rows[0]?.item.presentation_limits?.increase ?? 100}% / −{rows[0]?.item.presentation_limits?.decrease ?? 50}%, sin cantidades confirmadas.</p><button disabled={deciding || isClosed} onClick={refreshLimits} className="mt-2 rounded border border-steel-200 px-3 py-2 text-teal-600 disabled:opacity-50">Actualizar límites del proveedor</button></details>
+        <details className="text-xs text-steel-600"><summary className="cursor-pointer">Datos del proveedor y configuración</summary><p className="mt-2">Lista original: {session.total_items.toLocaleString("es-AR")} filas. «Lista completa» incluye artículos que no vendés. Un resultado puede representar una presentación propia de esa fila.</p><p className="mt-2">Avisos desde +{rows[0]?.item.presentation_limits?.increase ?? 100}% / −{rows[0]?.item.presentation_limits?.decrease ?? 50}%, después de aplicar la conversión del diccionario.</p><button disabled={deciding || recalculating || isClosed} onClick={refreshLimits} className="mt-2 rounded border border-steel-200 px-3 py-2 text-teal-600 disabled:opacity-50">Actualizar límites del proveedor</button></details>
       </div>
 
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
