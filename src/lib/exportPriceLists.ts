@@ -31,6 +31,7 @@ function approvedPrices(rows: ExportRow[]): ApprovedPrice[] {
 
 async function downloadPriceList(rows: ExportRow[], fileName: string, summary: boolean, customTitle?: string) {
   const prices = approvedPrices(rows);
+  const netComparison = rows.some(r => r.product?.discount_mode === "before_discount" || r.item.discount_applied || r.product?.discount_mode === "net" || r.item.discount_mode === "net");
   const ExcelJS = (await import("exceljs")).default;
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "CompraCore";
@@ -65,6 +66,12 @@ async function downloadPriceList(rows: ExportRow[], fileName: string, summary: b
     sheet.getRow(3).values = ["Código interno", "Código proveedor", "Descripción interna", "Precio anterior", "Precio nuevo", "Diferencia", "Porcentaje"];
   }
   const header = sheet.getRow(headerRowNumber);
+  if (netComparison) {
+    if (custom) { sheet.getCell("D3").value = "Anterior neto"; sheet.getCell("E3").value = "Nuevo neto (comparación)"; }
+    else { sheet.getCell(headerRowNumber, 3).value = summary ? "Anterior neto" : "Precio neto"; if (summary) sheet.getCell(headerRowNumber, 4).value = "Nuevo neto"; }
+    if (custom) sheet.getCell("A2").value = "Importes netos: no volver a aplicar descuentos al cargarlos en OneSoft. Revisar lista y descuento en Detalle completo.";
+    sheet.headerFooter.oddHeader = "Importes netos: no volver a descontar en OneSoft";
+  }
   header.height = 30;
   header.eachCell(cell => {
     cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };

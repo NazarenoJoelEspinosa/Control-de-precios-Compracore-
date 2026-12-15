@@ -20,7 +20,7 @@ export default function PresentationPriceComparison({ product, item, supplierQua
     className={compact ? "mt-1 text-xs" : "mt-2 rounded border border-teal-100 bg-white p-2 text-sm"}>
     {price === null ? <p className="text-xs text-steel-600">{compact && <b>{product.code}: </b>}{issue}</p> : compact ?
       <p><b>{product.code}:</b> {formatPrice(price, product.currency)} · <strong className={tone}>{percentText}</strong></p> :
-      <><p>Precio anterior: <b>{formatPrice(product.current_price, product.currency)}</b></p>
+      <>{product.discount !== null && product.discount !== undefined && <p className="text-xs text-steel-600">Descuento OneSoft{product.discount_mode === "before_discount" ? " (aplicado)" : product.discount_mode === "net" ? " (ya incluido)" : " (informativo)"}: {product.discount}</p>}{product.price_before_discount !== undefined && <p className="text-xs text-steel-600">Precio de lista OneSoft: {formatPrice(product.price_before_discount, product.currency)}</p>}<p>Precio anterior de comparación: <b>{formatPrice(product.current_price, product.currency)}</b></p>
         <p>Precio nuevo para mi presentación: <b>{formatPrice(price, product.currency)}</b></p>
         <p className={"mt-1 font-semibold " + tone}>Variación: {difference !== null ? formatPrice(difference, product.currency) : "—"} · {percentText}</p>
       </>}
