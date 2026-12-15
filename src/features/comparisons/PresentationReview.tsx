@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import PresentationConversionEditor from "@/components/PresentationConversionEditor";
+import { presentationReviewReason } from "@/lib/presentationReview";
 import { resultStatus } from "@/lib/resultFilters";
 import { formatPrice } from "@/lib/normalize";
 import type { ExportRow } from "@/lib/exportResults";
@@ -57,7 +58,7 @@ export default function PresentationReview({ session, rows, initialItemId, onRef
   }
   return <section className="panel overflow-hidden" aria-label="Revisar presentaciones">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-steel-50 p-4">
-      <div><h2 className="font-display text-lg font-semibold">Revisar presentaciones</h2><p className="mt-1 text-xs text-steel-600">{candidates.filter(r => !deferred.has(r.item.id)).length} pendientes · {candidates.filter(r => deferred.has(r.item.id)).length} para después. La diferencia de precio es un aviso; vos confirmás las cantidades.</p></div>
+      <div><h2 className="font-display text-lg font-semibold">Revisar presentaciones</h2><p className="mt-1 text-xs text-steel-600">{candidates.filter(r => !deferred.has(r.item.id)).length} pendientes · {candidates.filter(r => deferred.has(r.item.id)).length} para después. Sólo quedan casos que necesitan una decisión.</p></div>
       <button disabled={busy} onClick={onClose} className="text-sm text-teal-600 disabled:opacity-50">‹ Volver a resultados</button>
     </div>
     {notice && <p role="status" className="px-4 py-2 text-sm text-teal-600">{notice}</p>}
@@ -69,7 +70,7 @@ export default function PresentationReview({ session, rows, initialItemId, onRef
         </div>
         <div ref={listRef} className="max-h-60 min-h-0 flex-1 overflow-y-auto md:max-h-none">{visible.map((row, i) => <button key={row.item.id} disabled={busy} aria-current={row.item.id === current?.item.id ? "true" : undefined} onClick={() => setProgress(p => ({ ...p, activeId: row.item.id }))} className={clsx("block w-full border-b px-3 py-3 text-left", row.item.id === current?.item.id ? "border-l-4 border-l-teal-500 bg-teal-50" : "hover:bg-steel-50")}>
           <span className="block text-sm font-medium">{i + 1}. {row.product?.description ?? row.item.supplier_description}</span><span className="mono-num text-xs text-steel-600">{row.product?.code ?? row.item.supplier_code}</span>
-          <span className="mt-1 block text-xs text-amber-600">{row.item.match_state === "presentation_diff" ? "Presentación distinta" : "Verificar caja, pack o unidad"}</span>
+          <span className="mt-1 block text-xs text-amber-600">{presentationReviewReason(row.item, row.product, row.change) || "Confirmá la presentación que corresponde."}</span>
         </button>)}{!visible.length && <p className="p-4 text-sm text-steel-600">{query ? "Sin resultados con esa búsqueda." : candidates.length ? "No hay artículos en este filtro. Revisá los que dejaste para después." : "No quedan presentaciones por revisar."}</p>}</div>
       </div>
       <div ref={editorRef} className="min-h-0 min-w-0 overflow-visible p-4 md:overflow-y-auto">

@@ -78,9 +78,9 @@ describe("Correcciones de claridad y precios", () => {
     expect((await priceChangesRepo.listBySession(id))[0].status).toBe("pending");
     expect((await comparisonSessionsRepo.get(id))?.approved_changes).toBe(0);
   });
-  it("aprobación automática sigue funcionando para códigos coincidentes con variaciones normales", async () => {
+  it("los códigos coincidentes con variaciones normales quedan pendientes de aprobación manual", async () => {
     const f = await setup(); await priceListItemsRepo.update({ ...f.item, raw_price: "1200", supplier_description: "Tornillo x100", supplier_unit: "x100" }); const id = await runMatchingForPriceList(f.list.id, f.s.id);
-    expect((await priceChangesRepo.listBySession(id))[0].status).toBe("approved");
+    expect((await priceChangesRepo.listBySession(id))[0].status).toBe("pending");
   });
   it("una moneda incompatible identifica el artículo pero no calcula aumentos", async () => {
     const f = await setup("A", "USD");

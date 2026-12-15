@@ -84,7 +84,7 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
       const retained = request?.replaceAll ? [] : conversions(item).filter(c => !selected.has(c.product_id));
       const next = [...retained, ...(request?.conversions.map(c => ({ product_id: c.product_id, supplier_quantity: c.supplier_quantity, own_quantity: c.own_quantity, source: "confirmed" as const })) ?? [])];
       const differences = request?.conversions.flatMap(c => comparePiece(products.get(c.product_id)!, item, rules).differences) ?? [];
-      const updated: PriceListItem = { ...item, comparison_error: null, matched_presentations: next.length ? next : undefined,
+      const updated: PriceListItem = { ...item, quantity_review: Object.fromEntries(Object.entries(item.quantity_review ?? {}).filter(([id]) => !selected.has(id))), comparison_error: null, matched_presentations: next.length ? next : undefined,
         matched_product_id: next[0]?.product_id ?? null, match_state: next.length ? "safe" : "not_found",
         match_level: next.length ? "equivalence" : "none", match_score: next.length ? 100 : null, review_reason: "", candidate_product_ids: undefined,
         ...(request ? { measure_exception: differences.length ? { differences: [...new Set(differences)], reason: exceptionNotes.get(item.id)!, recorded_at: now } : undefined } : {}) };

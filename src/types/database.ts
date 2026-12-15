@@ -98,7 +98,7 @@ export interface PresentationConversion {
   product_id: string;
   supplier_quantity: number;
   own_quantity: number;
-  source?: "dictionary" | "confirmed";
+  source?: "dictionary" | "confirmed" | "automatic_unit";
   basis_conflict?: { imported: number; learned: number };
 }
 
@@ -106,6 +106,7 @@ export interface PriceListItem {
   source_row?: SourceRow;
   code_source?: "primary" | "alternate";
   price_basis?: PriceBasis;
+  quantity_review?: Record<string, string>;
   measure_exception?: { differences: string[]; reason: string; recorded_at: string };
   id: string;
   price_list_id: string;
