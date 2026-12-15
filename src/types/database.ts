@@ -60,6 +60,7 @@ export interface SupplierColumnConfig {
   ean_column: string | null;
   currency_column: string | null;
   price_number_format?: "auto" | "comma_decimal" | "dot_decimal";
+  catalog_discount_column?: string | null;
   catalog_number_format?: "auto" | "comma_decimal" | "dot_decimal";
 }
 
@@ -75,6 +76,8 @@ export interface Product {
   unit: string;
   currency: Currency;
   current_price: number;
+  /** Dato original de OneSoft, informativo: no se aplica a current_price. */
+  discount?: string | null;
   active: boolean;
   created_at: string;
   updated_at: string;

@@ -67,14 +67,15 @@ const COLUMNS: ColumnDef[] = [
 ];
 
 export function addDetailedResultsSheet(workbook: ExcelJS.Workbook, rows: ExportRow[], title: string, sheetName: string): void {
+  const columns = [...COLUMNS, ...(rows.some(r => r.product?.discount !== null && r.product?.discount !== undefined) ? [{ header: "Descuento OneSoft (informativo)", width: 28, key: "catalog_discount" }] : [])];
   const sheet = workbook.addWorksheet(sheetName, {
     views: [{ state: "frozen", ySplit: 3, showGridLines: false }],
   });
 
-  sheet.columns = COLUMNS.map((c) => ({ key: c.key, width: c.width }));
+  sheet.columns = columns.map((c) => ({ key: c.key, width: c.width }));
 
   // Fila de título
-  sheet.mergeCells(1, 1, 1, COLUMNS.length);
+  sheet.mergeCells(1, 1, 1, columns.length);
   const titleCell = sheet.getCell(1, 1);
   titleCell.value = title;
   titleCell.font = { name: "Calibri", size: 14, bold: true, color: { argb: TITLE_COLOR } };
@@ -82,14 +83,14 @@ export function addDetailedResultsSheet(workbook: ExcelJS.Workbook, rows: Export
   sheet.getRow(1).height = 26;
 
   // Fila 2 vacía como respiro visual
-  sheet.mergeCells(2, 1, 2, COLUMNS.length);
+  sheet.mergeCells(2, 1, 2, columns.length);
   sheet.getCell("A2").value = "Rojo: subas · Verde: bajas · Amarillo: pendiente de revisión · Gris: sin cambios. Consultá las columnas de estado y avisos.";
   sheet.getCell("A2").font = { name: "Calibri", size: 10, color: { argb: "FF52606D" } };
   sheet.getRow(2).height = 20;
 
   // Encabezado (fila 3)
   const headerRow = sheet.getRow(3);
-  COLUMNS.forEach((c, i) => {
+  columns.forEach((c, i) => {
     const cell = headerRow.getCell(i + 1);
     cell.value = c.header;
     cell.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
@@ -99,7 +100,7 @@ export function addDetailedResultsSheet(workbook: ExcelJS.Workbook, rows: Export
   });
   headerRow.height = 20;
 
-  sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: Math.max(3, rows.length + 3), column: COLUMNS.length } };
+  sheet.autoFilter = { from: { row: 3, column: 1 }, to: { row: Math.max(3, rows.length + 3), column: columns.length } };
 
   // Filas de datos
   rows.forEach((row, idx) => {
@@ -129,6 +130,8 @@ export function addDetailedResultsSheet(workbook: ExcelJS.Workbook, rows: Export
     excelRow.getCell(17).value = row.item.source_price_column ?? "";
     excelRow.getCell(10).value = row.change ? CHANGE_STATUS_LABELS[row.change.status] ?? row.change.status : "";
 
+    if (columns.length > COLUMNS.length) { excelRow.getCell(18).value = row.product?.discount ?? ""; excelRow.getCell(18).numFmt = "@"; }
+
     [5, 6, 7].forEach((col) => {
       excelRow.getCell(col).numFmt = row.product?.currency === "USD" ? '"USD" #,##0.00' : '"$" #,##0.00';
     });
@@ -142,13 +145,13 @@ export function addDetailedResultsSheet(workbook: ExcelJS.Workbook, rows: Export
 
     // Bandas alternadas para que se lea mejor con muchas filas
     if (idx % 2 === 1) {
-      for (let col = 1; col <= COLUMNS.length; col++) {
+      for (let col = 1; col <= columns.length; col++) {
         if (col === 9) continue; // no pisar el color de estado
         excelRow.getCell(col).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF7F8F9" } };
       }
     }
 
-    for (let col = 1; col <= COLUMNS.length; col++) {
+    for (let col = 1; col <= columns.length; col++) {
       excelRow.getCell(col).border = { bottom: { style: "hair", color: { argb: "FFE4E8EC" } } };
     }
     excelRow.height = Math.min(400, Math.max(26, Math.ceil(Math.max(row.product?.description.length ?? 0, row.item.supplier_description.length) / 38) * 14 + 6));

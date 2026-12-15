@@ -149,6 +149,7 @@ export default function ResultsPage() {
   }
 
 
+  const showDiscount = rows.some(row => row.product?.discount !== null && row.product?.discount !== undefined);
   const filtered = useMemo(() => {
     let result = rows.filter((row) => {
       if (!matchesResultFilters(row, view, reviewKind, filter)) return false;
@@ -349,6 +350,7 @@ export default function ResultsPage() {
               <th className="px-3 py-2">Producto</th>
               <th className="px-3 py-2">Código</th>
               <th className="px-3 py-2">Precio anterior</th>
+              {showDiscount && <th className="px-3 py-2">Descuento OneSoft</th>}
               <th className="px-3 py-2">Precio nuevo</th>
               <th className="px-3 py-2">Cambio</th>
               <th className="px-3 py-2">Estado</th>
@@ -366,6 +368,7 @@ export default function ResultsPage() {
                 <td className="mono-num px-3 py-2 text-steel-600">
                   {row.product ? formatPrice(row.change?.old_price ?? row.product.current_price, row.product.currency) : "—"}
                 </td>
+                {showDiscount && <td className="mono-num px-3 py-2 text-steel-600">{row.product?.discount ?? "—"}</td>}
                 <td className="mono-num px-3 py-2 text-ink">
                   {priceIssue(row.item, row.product) ? "Revisar precio" : priceOf(row) !== null ? formatPrice(priceOf(row)!, row.product?.currency ?? row.item.supplier_currency ?? "ARS") : "—"}
                 </td>
@@ -381,7 +384,7 @@ export default function ResultsPage() {
 
                 </td>
               </tr>
-              {["identification", "presentations", "price"].includes(resultStatus(row)) && <tr><td colSpan={8} className="px-3 pb-2 text-xs text-amber-700">{priceIssue(row.item, row.product) || presentationReviewReason(row.item, row.product, row.change) || row.item.review_reason || "Falta confirmar qué artículo corresponde."}</td></tr>}
+              {["identification", "presentations", "price"].includes(resultStatus(row)) && <tr><td colSpan={showDiscount ? 9 : 8} className="px-3 pb-2 text-xs text-amber-700">{priceIssue(row.item, row.product) || presentationReviewReason(row.item, row.product, row.change) || row.item.review_reason || "Falta confirmar qué artículo corresponde."}</td></tr>}
               </Fragment>
             ))}
           </tbody>
@@ -473,6 +476,7 @@ function ProductDrawer({
         <Section title="Producto interno">
           <Field label="Código" value={row.product?.code ?? "—"} />
           <Field label="Descripción" value={row.product?.description ?? "—"} />
+          <Field label="Descuento OneSoft (informativo)" value={row.product?.discount ?? "Sin dato"} />
           <Field label="Precio actual" value={row.product ? formatPrice(row.product.current_price) : "—"} />
         </Section>
 

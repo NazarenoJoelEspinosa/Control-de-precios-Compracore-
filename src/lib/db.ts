@@ -277,11 +277,11 @@ export const settingsRepo = {
 };
 
 export const supplierColumnConfigRepo = {
-  async saveCatalogNumberFormat(supplierId: string, format: NonNullable<SupplierColumnConfig["catalog_number_format"]>): Promise<void> {
+  async saveCatalogNumberFormat(supplierId: string, format: NonNullable<SupplierColumnConfig["catalog_number_format"]>, discountColumn?: string | null): Promise<void> {
     const previous = await this.get(supplierId);
     await this.save(supplierId, { code_column: null, description_column: null, price_column: null,
       unit_column: null, brand_column: null, ean_column: null, currency_column: null,
-      ...previous, catalog_number_format: format });
+      ...previous, catalog_number_format: format, ...(discountColumn !== undefined ? { catalog_discount_column: discountColumn } : {}) });
   },
   async get(supplierId: string): Promise<SupplierColumnConfig | undefined> {
     const db = await getDB();
