@@ -37,6 +37,11 @@ describe("ET-EMXS4511 → EMXS4511X100: prioridad y límites", () => {
       { code: "Código", description: "Descripción", price: "Precio", base: "Base" },
       { numberFormat: "dot_decimal", currencyChoices: {}, askCurrency: false }, { mode: "quoted", baseRules: {} }, "ARS");
     expect(preview[0].item?.price_basis?.quantity_source).toBe("unknown");
+    const unit = buildSupplierPreview({ headers: ["Código", "Descripción", "Unitario", "Base"], rows: [{ Código: item.supplier_code, Descripción: item.supplier_description, Unitario: 10, Base: "" }], headerRowIndex: 0 },
+      { code: "Código", description: "Descripción", price: "Unitario", base: "Base" },
+      { numberFormat: "dot_decimal", currencyChoices: {}, askCurrency: false }, { mode: "unit", baseRules: {} }, "ARS")[0].item!;
+    expect(explicitPriceBase(unit)).toBe(1);
+    expect(dictionaryConversions(unit, [memory], new Set([product.id]), true)[0].basis_conflict).toEqual({ imported: 1, learned: 400 });
     const f = await fixture({ ...preview[0].item!, id: item.id });
     expect((await result(f.sessionId)).change!.new_price).toBe(1000);
     expect(resultStatus(await result(f.sessionId))).toBe("pending");
