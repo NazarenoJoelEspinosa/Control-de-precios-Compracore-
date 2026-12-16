@@ -18,6 +18,7 @@ import { exportAllResults, type ExportRow } from "../exportResults";
 import type { PriceListItem, Product } from "@/types/database";
 interface Scenario { own: string; incoming: string; ownUnit?: string; supplierUnit?: string; ownCode?: string; supplierCode?: string; base?: string; packaging?: string; price: number; previous: number; expected: number; quantities: [number, number]; mode?: "unit" | "quoted"; unitPrice?: boolean }
 const cases: [string, Scenario][] = [
+  ["L7804: bronceado frente a acero BRONC", { own: "CEPILLO MANO BRONCEADO LUSQTOFF", incoming: "CEPILLO CURVO DE ACERO BRONC", ownCode: "L7804", supplierCode: "L7804", price: 1, previous: 1, expected: 1, quantities: [1, 1] }],
   ["L6962: juego 6P frente a juego de 6", { own: "JUEGO DESTOR.AISLADO 6P LUSQTOFF", incoming: "(6)JUEGO DE 6 DESTORNILLADORES A", ownCode: "L6962", supplierCode: "L6962", price: 15, previous: 15, expected: 15, quantities: [6, 6] }],
   ["juego 10PCS frente a juego de 10", { own: "JUEGO HERRAMIENTAS 10PCS", incoming: "JUEGO DE 10 HERRAMIENTAS", price: 120, previous: 100, expected: 120, quantities: [10, 10] }],
   ["unidad → unidad", { own: "ARTICULO XU", incoming: "ARTICULO XU", price: 120, previous: 100, expected: 120, quantities: [1, 1] }],
