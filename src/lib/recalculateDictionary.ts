@@ -49,6 +49,15 @@ export async function resolveClearCases(sessionId: string): Promise<ClearCasesSu
       const quantityReview = { ...original.quantity_review };
       const resolved: PresentationConversion[] = [];
       const item: PriceListItem = { ...original, review_policy: "exceptions_30", presentation_limits: original.presentation_limits ?? supplierPresentationLimits(supplier) };
+      // Re-evaluate old attribute warnings for an identity already established by code.
+      // A corrected abbreviation must not require importing or identifying the item again.
+      const linkedProduct = item.matched_product_id ? products.get(item.matched_product_id) : undefined;
+      if (!learned.length && item.match_state === "review" && linkedProduct &&
+          ["exact_code", "normalized_code", "code_prefix"].includes(item.match_level ?? "") &&
+          item.review_reason?.startsWith("Diferencias de identidad:") &&
+          !comparePiece(linkedProduct, item, supplier.family_equivalences).differences.length) {
+        item.match_state = "safe"; item.review_reason = "";
+      }
       for (const id of targetIds) {
         const current = existing.find(c => c.product_id === id), product = products.get(id);
         if (protectedIds.has(id) || current?.source === "confirmed") { if (current) resolved.push(current); continue; }

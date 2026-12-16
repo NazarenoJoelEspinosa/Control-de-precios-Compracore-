@@ -42,8 +42,8 @@ export function pieceAttributes(description: string, rules: FamilyEquivalence[] 
   const type = /\bPARKER\b/.test(text) ? "Parker" : /GANCHO.*\bJ\b/.test(text) ? "Gancho J" :
     /MARIPOSA/.test(text) ? "Mariposa" : /\bTORN|C\/RED|C\/FRE|REDONDA|FRESAD/.test(text) ? "Tornillo" : /BULON|BULÓN/.test(text) ? "Bulón" : undefined;
   const head = /C\/FIJAD|CAB\.FIJAD/.test(text) ? "Fijadora" : /C\/RED-FRE/.test(text) ? undefined : /REDONDA|C\/RED\b/.test(text) ? "Redonda" : /FRESAD|C\/FRE/.test(text) ? "Fresada" : /HEXAG|C\/HEX/.test(text) ? "Hexagonal" : undefined;
-  const finish = /\bZN\b|ZINC|CINC/.test(text) ? "Zincado" : /NEGRO|FOSFAT/.test(text) ? "Negro" : undefined;
-  const material = /INOX/.test(text) ? "Inoxidable" : /BRONCE/.test(text) ? "Bronce" : /LATON|LATÓN/.test(text) ? "Latón" : /ACERO/.test(text) ? "Acero" : undefined;
+  const finish = /\bZN\b|ZINC|CINC/.test(text) ? "Zincado" : /NEGRO|FOSFAT/.test(text) ? "Negro" : /\b(?:BRONC|BRONCEAD[OA]S?)\b/.test(text) ? "Bronceado" : undefined;
+  const material = /INOX/.test(text) ? "Inoxidable" : /\bBRONCE\b/.test(text) ? "Bronce" : /LATON|LATÓN/.test(text) ? "Latón" : /ACERO/.test(text) ? "Acero" : undefined;
   const thread = /\bUNC\b/.test(text) ? "UNC" : /\bUNF\b/.test(text) ? "UNF" : /\bMETRIC|MÉTRIC/.test(text) ? "Métrica" : undefined;
   const number = "(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+(?:\\.\\d+)?)";
   const triple = type === "Parker" ? text.match(new RegExp("(\\d+)\\s*X\\s*(\\d+(?:\\.\\d+)?)\\s*X\\s*(" + number + ')\\s*(MM|CM|M|"|PULG)?')) : null;
