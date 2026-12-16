@@ -18,13 +18,14 @@ import { exportAllResults, type ExportRow } from "../exportResults";
 import type { PriceListItem, Product } from "@/types/database";
 interface Scenario { own: string; incoming: string; ownUnit?: string; supplierUnit?: string; ownCode?: string; supplierCode?: string; base?: string; packaging?: string; price: number; previous: number; expected: number; quantities: [number, number]; mode?: "unit" | "quoted"; unitPrice?: boolean }
 const cases: [string, Scenario][] = [
+  ["LQCM245-8: un set de 245 piezas frente a un maletín", { own: "SET HERRAMIENTAS 245PZ LUSQTOFF*", incoming: "MALETIN CON 245 HERRAMIENTAS", ownCode: "LQCM245-8", supplierCode: "LQCM245-8", price: 70, previous: 70, expected: 70, quantities: [1, 1] }],
   ["L7804: bronceado frente a acero BRONC", { own: "CEPILLO MANO BRONCEADO LUSQTOFF", incoming: "CEPILLO CURVO DE ACERO BRONC", ownCode: "L7804", supplierCode: "L7804", price: 1, previous: 1, expected: 1, quantities: [1, 1] }],
-  ["L6962: juego 6P frente a juego de 6", { own: "JUEGO DESTOR.AISLADO 6P LUSQTOFF", incoming: "(6)JUEGO DE 6 DESTORNILLADORES A", ownCode: "L6962", supplierCode: "L6962", price: 15, previous: 15, expected: 15, quantities: [6, 6] }],
-  ["juego 10PCS frente a juego de 10", { own: "JUEGO HERRAMIENTAS 10PCS", incoming: "JUEGO DE 10 HERRAMIENTAS", price: 120, previous: 100, expected: 120, quantities: [10, 10] }],
+  ["L6962: juego 6P frente a juego de 6", { own: "JUEGO DESTOR.AISLADO 6P LUSQTOFF", incoming: "(6)JUEGO DE 6 DESTORNILLADORES A", ownCode: "L6962", supplierCode: "L6962", price: 15, previous: 15, expected: 15, quantities: [1, 1] }],
+  ["juego 10PCS frente a juego de 10", { own: "JUEGO HERRAMIENTAS 10PCS", incoming: "JUEGO DE 10 HERRAMIENTAS", price: 120, previous: 100, expected: 120, quantities: [1, 1] }],
   ["unidad → unidad", { own: "ARTICULO XU", incoming: "ARTICULO XU", price: 120, previous: 100, expected: 120, quantities: [1, 1] }],
   ["x100 → x100", { own: "TUERCA X100", incoming: "TUERCA X100", price: 1200, previous: 1100, expected: 1200, quantities: [100, 100] }],
-  ["juego de 10 → juego de 10", { own: "JUEGO DE 10 PUNTAS", incoming: "JUEGO DE 10 PUNTAS", ownUnit: "juego", supplierUnit: "juego", price: 1200, previous: 1100, expected: 1200, quantities: [10, 10] }],
-  ["juego de 10 indicado en las unidades", { own: "PUNTAS", incoming: "PUNTAS", ownUnit: "Juego de 10", supplierUnit: "Juego de 10", price: 1200, previous: 1100, expected: 1200, quantities: [10, 10] }],
+  ["juego de 10 → juego de 10", { own: "JUEGO DE 10 PUNTAS", incoming: "JUEGO DE 10 PUNTAS", ownUnit: "juego", supplierUnit: "juego", price: 1200, previous: 1100, expected: 1200, quantities: [1, 1] }],
+  ["juego de 10 indicado en las unidades", { own: "PUNTAS", incoming: "PUNTAS", ownUnit: "Juego de 10", supplierUnit: "Juego de 10", price: 1200, previous: 1100, expected: 1200, quantities: [1, 1] }],
   ["cantidades diferentes con alias ET", { own: "ARANDELA X100", incoming: "ARANDELA X1000", ownCode: "SKU", supplierCode: "ET-SKU", ownUnit: "x100", supplierUnit: "x1000", price: 12000, previous: 1100, expected: 1200, quantities: [1000, 100] }],
   ["base 1000 → código x100, embalaje 100", { own: "ARANDELA", ownCode: "ARAX100", supplierCode: "ARAX100", incoming: "ARANDELA CAJA DE 100", base: "UN.01000", packaging: "100", price: 12000, previous: 1100, expected: 1200, quantities: [1000, 100], mode: "quoted" }],
   ["precio unitario → x100, sin doble división", { own: "ARANDELA X100", incoming: "ARANDELA CAJA DE 100", base: "UN.01000", packaging: "100", unitPrice: true, price: 12, previous: 1100, expected: 1200, quantities: [1, 100] }],
@@ -175,8 +176,8 @@ describe("herramientas y juegos no son tornillos", () => {
     expect(pieceAttributes("TORNILLO CABEZA REDONDA").type).toBe("Tornillo");
   });
   it("6P se interpreta como cantidad sin confundir potencia, pulgadas ni medidas", () => {
-    expect(presentationQuantity("JUEGO DESTOR.AISLADO 6P LUSQTOFF", "").quantity).toBe(6);
-    expect(presentationQuantity("JUEGO 6P X100", "").reason).toContain("contradictorias");
+    expect(presentationQuantity("JUEGO DESTOR.AISLADO 6P LUSQTOFF", "")).toMatchObject({ quantity: 1, contents: 6, commercialSet: true });
+    expect(presentationQuantity("JUEGO 6P X100", "")).toMatchObject({ quantity: 100, contents: 6 });
     expect(presentationQuantity("EQUIPO 6PULG 1000W", "").quantity).toBeNull();
   });
 });

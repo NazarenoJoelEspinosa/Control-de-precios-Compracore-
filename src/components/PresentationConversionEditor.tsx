@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { equivalencesRepo, productsRepo } from "@/lib/db";
 import { learnedPresentations, convertPresentationPrice } from "@/lib/presentationConversions";
+import { explicitPriceBase } from "@/lib/dictionaryConversions";
+import { presentationQuantity } from "@/lib/presentationQuantity";
 import { savePresentations } from "@/lib/savePresentations";
 import { formatPrice, extractPresentation } from "@/lib/normalize";
 import type { ComparisonSession, PriceListItem, Product } from "@/types/database";
@@ -17,6 +19,9 @@ export default function PresentationConversionEditor({ session, item, onResolved
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   function quantity(description: string, unit: string) {
+    if (description === item.supplier_description && unit === item.supplier_unit && explicitPriceBase(item) !== null) return String(explicitPriceBase(item));
+    const read = presentationQuantity(description, unit);
+    if (read.commercialSet) return String(read.quantity ?? "");
     if (description === item.supplier_description && unit === item.supplier_unit && item.price_basis) return String(item.price_basis.quoted_quantity);
     const explicitUnit = extractPresentation("", unit).count;
     const packs = [...description.matchAll(/\bx\s*(\d{1,5})\b/gi)];

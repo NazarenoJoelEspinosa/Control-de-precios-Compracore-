@@ -7,6 +7,13 @@ export function automaticPresentationDecision(item: PriceListItem, product: Prod
   if (!["safe", "presentation_diff"].includes(item.match_state) || item.matched_product_id !== product.id) return { conversion: null, reason: "Falta confirmar qué artículo corresponde antes de resolver sus cantidades." };
   if (item.match_state === "presentation_diff" && !["exact_code", "normalized_code", "equivalence", "code_prefix"].includes(item.match_level ?? "")) return { conversion: null, reason: "Falta confirmar el vínculo del artículo; una presentación parecida no confirma su identidad." };
   const own = ownQuantity(product), base = explicitPriceBase(item);
+  const describedSupplier = supplierPresentationQuantity(item);
+  if (own.commercialSet && describedSupplier.commercialSet && own.contents !== describedSupplier.contents) {
+    return { conversion: null, reason: `Contenido distinto: mi juego tiene ${own.contents} piezas y el proveedor ${describedSupplier.contents}. Confirmá qué juego corresponde; el contenido no se convierte como unidades sueltas.` };
+  }
+  if (!!own.commercialSet !== !!describedSupplier.commercialSet) {
+    return { conversion: null, reason: "Falta confirmar si ambos precios corresponden al juego completo o a piezas sueltas." };
+  }
   const supplier: QuantityReading = base !== null ? { quantity: base, indicated: true, dimension: supplierPresentationQuantity({ ...item, supplier_description: "", price_basis: undefined }).dimension } : supplierPresentationQuantity(item);
   let ownCount = own.quantity, supplierCount = supplier.quantity;
   if (own.reason && ownCount === null) return { conversion: null, reason: `Mi presentación: ${own.reason}` };
