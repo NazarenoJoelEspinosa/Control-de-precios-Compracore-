@@ -40,7 +40,7 @@ export function pieceAttributes(description: string, rules: FamilyEquivalence[] 
   }
   const text = normalizeMeasures(stripPresentation(value));
   const type = /\bPARKER\b/.test(text) ? "Parker" : /GANCHO.*\bJ\b/.test(text) ? "Gancho J" :
-    /MARIPOSA/.test(text) ? "Mariposa" : /TORN|C\/RED|C\/FRE|REDONDA|FRESAD/.test(text) ? "Tornillo" : /BULON|BULÓN/.test(text) ? "Bulón" : undefined;
+    /MARIPOSA/.test(text) ? "Mariposa" : /\bTORN|C\/RED|C\/FRE|REDONDA|FRESAD/.test(text) ? "Tornillo" : /BULON|BULÓN/.test(text) ? "Bulón" : undefined;
   const head = /C\/FIJAD|CAB\.FIJAD/.test(text) ? "Fijadora" : /C\/RED-FRE/.test(text) ? undefined : /REDONDA|C\/RED\b/.test(text) ? "Redonda" : /FRESAD|C\/FRE/.test(text) ? "Fresada" : /HEXAG|C\/HEX/.test(text) ? "Hexagonal" : undefined;
   const finish = /\bZN\b|ZINC|CINC/.test(text) ? "Zincado" : /NEGRO|FOSFAT/.test(text) ? "Negro" : undefined;
   const material = /INOX/.test(text) ? "Inoxidable" : /BRONCE/.test(text) ? "Bronce" : /LATON|LATÓN/.test(text) ? "Latón" : /ACERO/.test(text) ? "Acero" : undefined;
