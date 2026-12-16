@@ -22,7 +22,8 @@ La ampliación se concentra en el lector de cantidades y la decisión automátic
 2. Cantidades conocidas distintas: factor cantidad propia / base del precio. Una base explícita 1000 prevalece sobre el embalaje caja de 100; para una presentación propia x100, factor 0,1.
 3. Conversión confirmada: conserva prioridad. Un 1 de respaldo sin procedencia no reemplaza una base aprendida 400. Una base explícita incompatible conserva ambos valores y exige revisión.
 4. Sin cantidades en ambos lados: unidad → unidad para un artículo identificado, sin lista de herramientas ni nombres de proveedores. Una unidad explícita y una presentación sin indicación también admiten la convención de unidad. Si sólo se conoce una cantidad mayor que 1, la cantidad del otro lado sigue pendiente. Caja, juego o base desconocidos que sí se mencionan no cuentan como ausencia de información.
-5. Después de convertir se aplican los límites de aumento y baja guardados para el proveedor. Los cálculos automáticos no aprueban precios ni esquivan los avisos. La confirmación manual de una excepción conserva el flujo existente.
+5. En comparaciones nuevas y al usar Resolver casos claros, las variaciones mayores al 30% (aumento o baja) se revisan después de convertir a la presentación propia. Exactamente 30% no activa el aviso. Una conversión nueva entre cantidades distintas también se revisa, aunque el precio varíe menos. Las conversiones confirmadas del diccionario se reutilizan sin otra revisión de cantidades; una base contradictoria o una variación mayor al 30% sí exige una decisión.
+6. La confirmación manual en el editor permite pasar a Listos para aprobar, sin aprobar automáticamente. Una conversión del diccionario puede editarse desde el mismo editor si el usuario detecta un error. Los snapshots antiguos mantienen sus límites hasta recalcular sus pendientes; las decisiones de precio existentes se conservan.
 
 Los códigos propios terminados en X100 y las presentaciones declaradas en descripción o unidad aportan cantidad; discrepancias entre esas fuentes exigen revisión. Las medidas como M6 x 100 mm o ¼″ no se convierten en cantidades de presentación. El embalaje del proveedor, por sí solo, no declara cuántas unidades cubre su precio.
 
@@ -33,3 +34,11 @@ Los códigos propios terminados en X100 y las presentaciones declaradas en descr
 Se amplían las regresiones anteriores según las nuevas reglas: cantidades declaradas se pueden calcular aunque una equivalencia antigua no tenga cantidades; eso no crea aprendizaje ni lo toma de otro proveedor. La prueba de reglas x1000/x10000 sigue comprobando que no se confunden, y ahora exige que x10000 use su cantidad real cuando ambas cantidades son conocidas.
 
 Para probar después de publicar, abrir una comparación activa y usar Resolver casos claros. No hace falta cargar otra vez la lista. Los resueltos pasan a Listos para aprobar o Sin cambios; Por revisar muestra el motivo en una línea. Las comparaciones cerradas y las decisiones anteriores no se reescriben.
+
+## Revisión de vínculos conocidos y precio
+
+La revisión por pieza retoma un único vínculo seguro sin volver a identificarlo. Reconoce 6P y 10PCS como cantidades; «destornilladores» no activa los atributos de tornillería. El botón Resolver casos claros también está disponible en esta pantalla y conserva el filtro.
+
+Para una comparación abierta anterior, usar Resolver casos claros para aplicar el criterio del 30% a sus pendientes. Las cantidades iguales resueltas quedan Listos para aprobar o Sin cambios; las distintas nuevas y las variaciones mayores al 30% aparecen en Revisar presentaciones, con el motivo y el editor existente. Las cantidades guardadas en el diccionario no se vuelven a pedir. La aprobación sigue siendo manual.
+
+Regresiones adicionales: `KnownLinkReview.test.tsx`, `reviewPrice30.test.ts`, L6962 y las variantes de juegos de `exceptionReview.test.ts`.

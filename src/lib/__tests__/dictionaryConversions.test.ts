@@ -73,13 +73,15 @@ describe("ET-EMXS4511 → EMXS4511X100: prioridad y límites", () => {
     const row = await result(f.sessionId);
     expect(row.change!.new_price).toBe(1000); expect(resultStatus(row)).toBe("presentations");
   });
-  it("aplica los límites configurados al precio convertido, incluyendo aumentos y bajas", async () => {
+  it("aplica el criterio del 30% al precio convertido y conserva los límites de comparaciones antiguas", async () => {
     const f = await fixture({ ...item, raw_price: "20000", price_basis: { ...item.price_basis!, original_amount: 20000 } });
     expect((await result(f.sessionId)).change!.new_price).toBe(5000);
     expect(resultStatus(await result(f.sessionId))).toBe("presentations");
     const supplier = (await f.db.get("suppliers", "s"))!;
     await f.db.put("suppliers", { ...supplier, presentation_increase_percent: 5, presentation_decrease_percent: 20 });
-    const g = await fixture(); expect(resultStatus(await result(g.sessionId))).toBe("presentations");
+    const g = await fixture(); const current = await result(g.sessionId);
+    expect(resultStatus(current)).toBe("pending"); // +5,26%: la nueva regla es 30%.
+    expect(resultStatus({ ...current, item: { ...current.item, review_policy: undefined } })).toBe("presentations"); // El snapshot antiguo conserva +5%.
     const h = await fixture({ ...item, price_basis: { ...item.price_basis!, original_amount: 2000 } });
     expect((await result(h.sessionId)).change!.new_price).toBe(500);
     expect(resultStatus(await result(h.sessionId))).toBe("presentations");
