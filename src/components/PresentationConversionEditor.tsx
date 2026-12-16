@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { equivalencesRepo, productsRepo } from "@/lib/db";
 import { learnedPresentations, convertPresentationPrice } from "@/lib/presentationConversions";
+import { explicitPriceBase } from "@/lib/dictionaryConversions";
+import { presentationQuantity } from "@/lib/presentationQuantity";
 import { savePresentations } from "@/lib/savePresentations";
 import { formatPrice, extractPresentation } from "@/lib/normalize";
 import type { ComparisonSession, PriceListItem, Product } from "@/types/database";
@@ -16,8 +18,11 @@ export default function PresentationConversionEditor({ session, item, onResolved
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  function quantity(description: string, unit: string) {
-    if (description === item.supplier_description && unit === item.supplier_unit && item.price_basis) return String(item.price_basis.quoted_quantity);
+  function quantity(description: string, unit: string, supplier = false, code = "") {
+    if (supplier && explicitPriceBase(item) !== null) return String(explicitPriceBase(item));
+    const read = presentationQuantity(description, unit, code, supplier);
+    if (read.commercialSet) return String(read.quantity ?? "");
+    if (supplier && item.price_basis) return String(item.price_basis.quoted_quantity);
     const explicitUnit = extractPresentation("", unit).count;
     const packs = [...description.matchAll(/\bx\s*(\d{1,5})\b/gi)];
     const lastPack = packs.length ? Number(packs[packs.length - 1][1]) : null;
@@ -35,9 +40,9 @@ export default function PresentationConversionEditor({ session, item, onResolved
         const matched = active.find(p => p.id === item.matched_product_id);
         const suggested = matched ? active.filter(p => p.code === matched.code)
           : item.match_state === "presentation_diff" ? active.filter(p => item.candidate_product_ids?.includes(p.id)) : [];
-        const initialEntries = conversions.length ? conversions.map(c => ({ productId: c.product_id, supplierQuantity: String(c.supplier_quantity), ownQuantity: String(c.own_quantity) })) : suggested.map(p => ({ productId: p.id, supplierQuantity: quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(p.description, p.unit) }));
+        const initialEntries = conversions.length ? conversions.map(c => ({ productId: c.product_id, supplierQuantity: String(c.supplier_quantity), ownQuantity: String(c.own_quantity) })) : suggested.map(p => ({ productId: p.id, supplierQuantity: quantity(item.supplier_description, item.supplier_unit, true), ownQuantity: quantity(p.description, p.unit, false, p.code) }));
         const preferred = active.find(p => p.id === preferredProductId);
-        if (preferred && !initialEntries.some(e => e.productId === preferred.id)) initialEntries.push({ productId: preferred.id, supplierQuantity: initialEntries[0]?.supplierQuantity ?? quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(preferred.description, preferred.unit) });
+        if (preferred && !initialEntries.some(e => e.productId === preferred.id)) initialEntries.push({ productId: preferred.id, supplierQuantity: initialEntries[0]?.supplierQuantity ?? quantity(item.supplier_description, item.supplier_unit, true), ownQuantity: quantity(preferred.description, preferred.unit, false, preferred.code) });
         setEntries(initialEntries);
         setLoading(false);
       }).catch(e => { if (!cancelled) { setError(e.message); setLoading(false); } });
@@ -93,10 +98,10 @@ export default function PresentationConversionEditor({ session, item, onResolved
       })}
       {catalog.some(p => !entries.some(e => e.productId === p.id) && p.code === catalog.find(c => c.id === item.matched_product_id)?.code) && <button disabled={saving} onClick={() => setEntries(current => {
         const code = catalog.find(p => p.id === item.matched_product_id)?.code;
-        return [...current, ...catalog.filter(p => p.code === code && !current.some(e => e.productId === p.id)).map(p => ({ productId: p.id, supplierQuantity: current[0]?.supplierQuantity ?? quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(p.description, p.unit) }))];
+        return [...current, ...catalog.filter(p => p.code === code && !current.some(e => e.productId === p.id)).map(p => ({ productId: p.id, supplierQuantity: current[0]?.supplierQuantity ?? quantity(item.supplier_description, item.supplier_unit, true), ownQuantity: quantity(p.description, p.unit, false, p.code) }))];
       })} className="w-full rounded border border-teal-500 px-3 py-2 text-xs font-semibold text-teal-600">Agregar las otras presentaciones de este código</button>}
       <input disabled={saving} value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar mi artículo por código o descripción…" className="w-full rounded border px-2 py-1 text-sm" />
-      <div className="max-h-40 overflow-y-auto space-y-1">{candidates.map(p => <button key={p.id} disabled={saving} onClick={() => setEntries(rows => [...rows, { productId: p.id, supplierQuantity: rows[0]?.supplierQuantity ?? quantity(item.supplier_description, item.supplier_unit), ownQuantity: quantity(p.description, p.unit) }])} className="block w-full rounded bg-white p-2 text-left text-xs">+ {p.code} — {p.description} {p.unit && `(${p.unit})`}</button>)}</div>
+      <div className="max-h-40 overflow-y-auto space-y-1">{candidates.map(p => <button key={p.id} disabled={saving} onClick={() => setEntries(rows => [...rows, { productId: p.id, supplierQuantity: rows[0]?.supplierQuantity ?? quantity(item.supplier_description, item.supplier_unit, true), ownQuantity: quantity(p.description, p.unit, false, p.code) }])} className="block w-full rounded bg-white p-2 text-left text-xs">+ {p.code} — {p.description} {p.unit && `(${p.unit})`}</button>)}</div>
       {search && candidates.length === 0 && <p className="text-xs">No hay más artículos con ese texto.</p>}
       <div className="sticky bottom-0 bg-teal-50 pt-2"><button disabled={saving || !entries.length || !item.supplier_code.trim()} onClick={save} className="w-full rounded bg-teal-500 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{saving ? "Guardando…" : saveLabel}</button></div>
     </>}

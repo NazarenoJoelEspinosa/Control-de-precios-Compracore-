@@ -110,7 +110,7 @@ export interface PresentationConversion {
   product_id: string;
   supplier_quantity: number;
   own_quantity: number;
-  source?: "dictionary" | "confirmed" | "automatic_unit" | "automatic_quantity";
+  source?: "dictionary" | "confirmed" | "automatic_unit" | "automatic_quantity" | "automatic_code_price";
   basis_conflict?: { imported: number; learned: number };
 }
 

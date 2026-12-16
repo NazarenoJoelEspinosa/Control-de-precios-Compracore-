@@ -42,3 +42,9 @@ La revisión por pieza retoma un único vínculo seguro sin volver a identificar
 Para una comparación abierta anterior, usar Resolver casos claros para aplicar el criterio del 30% a sus pendientes. Las cantidades iguales resueltas quedan Listos para aprobar o Sin cambios; las distintas nuevas y las variaciones mayores al 30% aparecen en Revisar presentaciones, con el motivo y el editor existente. Las cantidades guardadas en el diccionario no se vuelven a pedir. La aprobación sigue siendo manual.
 
 Regresiones adicionales: `KnownLinkReview.test.tsx`, `reviewPrice30.test.ts`, L6962 y las variantes de juegos de `exceptionReview.test.ts`.
+
+## Prioridad del código y precio comparable
+
+Para un vínculo único ya identificado por código (exacto, normalizado o alias habilitado), si no hay una conversión confirmada, el precio del proveedor es de la misma moneda y está dentro de ±30% del precio anterior, se acepta 1 → 1 aunque las cantidades inferidas de la descripción sean distintas o incompletas. Se registra `automatic_code_price`; no crea aprendizaje ni aprueba precios. El diccionario y las bases de precio explícitas conservan prioridad. Las diferencias reales de medidas/material, monedas o contenido de juegos no se ocultan.
+
+La regla se usa al comparar una lista nueva y desde Resolver casos claros. En una comparación abierta se toma su precio anterior, aunque el catálogo se haya actualizado después. El usuario puede editar la relación con el editor existente. `sameCodePrice.test.ts` verifica límites, la fila de discos, diccionario, bases, identidades, repetición y deshacer.

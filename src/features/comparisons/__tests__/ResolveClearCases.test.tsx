@@ -150,11 +150,11 @@ describe("Pronor: resolver cantidades claras", () => {
     const generic = { ...riveter, description: "ARTICULO", unit: "" };
     const knownBase = { ...riveterRow, supplier_description: "ARTICULO", price_basis: { ...riveterRow.price_basis!, quantity_source: "column" as const, original_base: "UN.01000", quoted_quantity: 1000 } };
     expect(missingQuantityReason(knownBase, generic)).toBe("El precio proveedor cubre 1000 unidad(es); falta confirmar cuántas unidades incluye tu presentación.");
-    expect(missingQuantityReason({ ...riveterRow, supplier_description: "ARTICULO" }, { ...generic, unit: "x100" })).toBe("Falta confirmar cuántas unidades cubre el precio del proveedor; tu presentación es x100.");
+    expect(missingQuantityReason({ ...riveterRow, parsed_price: 14001, supplier_description: "ARTICULO" }, { ...generic, unit: "x100" })).toBe("Falta confirmar cuántas unidades cubre el precio del proveedor; tu presentación es x100.");
   });
-  it("usa cantidades declaradas o la convención sin cantidades, nunca la cercanía de precios", () => {
+  it("mantiene la revisión de cantidades cuando el precio del mismo código supera el rango aceptado", () => {
     expect(automaticUnitConversion(riveterRow, riveter)?.supplier_quantity).toBe(1);
-    for (const description of ["Remachadora kit 2 piezas", "Remachadora x100", "Remachadora x 100u EMTOP", "Remachadora caja", "Remachadora por par"]) expect(automaticUnitConversion({ ...riveterRow, supplier_description: description }, riveter)).toBeNull();
+    for (const description of ["Remachadora kit 2 piezas", "Remachadora x100", "Remachadora x 100u EMTOP", "Remachadora caja", "Remachadora por par"]) expect(automaticUnitConversion({ ...riveterRow, parsed_price: 14001, supplier_description: description }, riveter)).toBeNull();
     expect(automaticUnitConversion({ ...riveterRow, supplier_description: "Repuesto para remachadora" }, riveter)).toMatchObject({ supplier_quantity: 1, own_quantity: 1 });
     expect(automaticUnitConversion({ ...riveterRow, supplier_unit: "kg" }, riveter)).toBeNull();
     expect(automaticUnitConversion({ ...riveterRow, match_state: "review" }, riveter)).toBeNull();
