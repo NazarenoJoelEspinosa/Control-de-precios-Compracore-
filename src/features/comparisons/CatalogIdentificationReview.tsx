@@ -1,3 +1,7 @@
+import { automaticPresentationConversion, missingQuantityReason } from "@/lib/automaticQuantities";
+import { explicitPriceBase } from "@/lib/dictionaryConversions";
+import { ownQuantity } from "@/lib/presentationQuantity";
+import { resolveClearCases } from "@/lib/recalculateDictionary";
 import PresentationPriceComparison from "@/components/PresentationPriceComparison";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { suppliersRepo } from "@/lib/db";
@@ -20,6 +24,7 @@ export default function CatalogIdentificationReview({ session, products, items, 
   const [candidate, setCandidate] = useState<PriceListItem | null>(null), [quantity, setQuantity] = useState<Record<string, string>>({});
   const [supplierQuantity, setSupplierQuantity] = useState("1"), [confirmed, setConfirmed] = useState(false);
   const [exception, setException] = useState(false), [reason, setReason] = useState("");
+  const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState(""), [limit, setLimit] = useState(20);
   const searchRef = useRef<HTMLInputElement>(null);
   const linkedIds = new Set(items.filter(i => i.match_state === "safe" && (!i.price_basis || i.matched_presentations?.length)).flatMap(i => i.matched_presentations?.map(c => c.product_id) ?? [i.matched_product_id]));
@@ -34,7 +39,13 @@ export default function CatalogIdentificationReview({ session, products, items, 
   const activeId = active?.[0].id ?? "", query = progress.queries[activeId] ?? "";
   useEffect(() => { void suppliersRepo.get(session.supplier_id).then(s => setSupplier(s ?? null)); }, [session.supplier_id, items]);
   useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(progress)); } catch { /* La revisión sigue disponible. */ } }, [progress, storageKey]);
-  useEffect(() => { setCandidate(null); setConfirmed(false); setException(false); setReason(""); setError(""); setLimit(20); searchRef.current?.focus(); }, [activeId]);
+  useEffect(() => {
+    setCandidate(null); setConfirmed(false); setException(false); setReason(""); setError(""); setLimit(20);
+    // An identified item resumes its current link instead of asking for identity again.
+    const links = active ? items.filter(i => i.match_state === "safe" && (i.matched_presentations?.some(c => active.some(p => p.id === c.product_id)) || active.some(p => p.id === i.matched_product_id))) : [];
+    if (links.length === 1) choose(links[0]);
+    searchRef.current?.focus();
+  }, [activeId, items]);
   const candidates = useMemo(() => {
     if (!active) return [];
     const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -49,9 +60,24 @@ export default function CatalogIdentificationReview({ session, products, items, 
   const replacing = !!candidate && currentLinks.some(i => i.id !== candidate.id);
   const quantitiesValid = !!candidate && Number(supplierQuantity) > 0 && Number.isFinite(Number(supplierQuantity)) && active?.every(p => Number(quantity[p.id]) > 0 && Number.isFinite(Number(quantity[p.id])));
   function choose(item: PriceListItem) {
-    setCandidate(item); setConfirmed(false); setException(false); setReason(""); setError("");
-    setSupplierQuantity(String(item.matched_presentations?.[0]?.supplier_quantity ?? item.price_basis?.quoted_quantity ?? 1));
-    setQuantity(Object.fromEntries((active ?? []).map(p => [p.id, String(item.matched_presentations?.find(c => c.product_id === p.id)?.own_quantity ?? ownPresentationQuantity(p) ?? "")])));
+    setCandidate(item); setException(false); setReason(""); setError("");
+    const inferred = (active ?? []).map(p => item.matched_presentations?.find(c => c.product_id === p.id) ?? automaticPresentationConversion(item, p));
+    setConfirmed(inferred.length > 0 && inferred.every(c => !!c && !c.basis_conflict));
+    setSupplierQuantity(String(inferred.find(c => c)?.supplier_quantity ?? explicitPriceBase(item) ?? ""));
+    setQuantity(Object.fromEntries((active ?? []).map((p, index) => {
+      const own = ownQuantity(p);
+      return [p.id, String(inferred[index]?.own_quantity ?? own.quantity ?? (!own.indicated ? 1 : ""))];
+    })));
+  }
+  async function resolve() {
+    if (busy) return;
+    setBusy(true); setError(""); setSummary("");
+    try {
+      const result = await resolveClearCases(session.id);
+      await onRefresh();
+      setSummary(`${result.resolved} resueltos · ${result.requiresReview} requieren revisión · ${result.ready} listos para aprobar · ${result.unchanged} sin cambios. No se aprobaron precios.`);
+    } catch (e) { setError(e instanceof Error ? e.message : "No se pudieron resolver los pendientes."); }
+    finally { setBusy(false); }
   }
   function next(defer = false) {
     const index = visible.findIndex(g => g[0].id === activeId), nextGroup = visible[index + 1] ?? visible[0];
@@ -68,8 +94,10 @@ export default function CatalogIdentificationReview({ session, products, items, 
     finally { setBusy(false); }
   }
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={onClose} className="text-sm underline">← Volver a precios</button><span className="text-sm">{pending.length} piezas pendientes · {pending.reduce((n, g) => n + g.filter(p => !linkedIds.has(p.id)).length, 0)} presentaciones · {progress.deferred.length} para después</span><button aria-pressed={family} onClick={() => setFamily(!family)} className="rounded border px-3 py-2 text-sm">Revisar por familia</button></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><button onClick={onClose} className="text-sm underline">← Volver a precios</button><span className="text-sm">{pending.length} piezas pendientes · {pending.reduce((n, g) => n + g.filter(p => !linkedIds.has(p.id)).length, 0)} presentaciones · {progress.deferred.length} para después</span><button disabled={busy} onClick={resolve} className="rounded bg-teal-500 px-3 py-2 text-sm text-white disabled:opacity-40">{busy ? "Resolviendo…" : "Resolver casos claros"}</button><button aria-pressed={family} onClick={() => setFamily(!family)} className="rounded border px-3 py-2 text-sm">Revisar por familia</button></div>
     <p className="text-sm text-steel-600">Identificar artículo → Confirmar cantidades → Aprobar precio (en resultados)</p>
+    {summary && <p role="status" className="rounded bg-teal-50 p-3 text-sm">{summary}</p>}
+    {error && <p role="alert" className="text-danger-500">{error}</p>}
     {family && supplier && <FamilyBatchReview supplier={supplier} session={session} products={products} items={items} onSaved={onRefresh} onIndividual={id => { setFamily(false); setProgress(p => ({ ...p, activeId: id, filter: "all", catalogQuery: "" })); }}/>}
     <div className="grid items-start gap-4 lg:grid-cols-[17rem_1fr]">
       <aside className="panel space-y-3 p-3">
@@ -83,19 +111,20 @@ export default function CatalogIdentificationReview({ session, products, items, 
           <div><h2 className="font-display text-lg">Proveedor</h2>{candidate ? <div className="mt-2 rounded bg-teal-50 p-2 text-sm"><b className="font-mono">{candidate.supplier_code}</b><p>{candidate.supplier_description}</p><p>Importe de origen: {candidate.raw_price}</p></div> : <p className="mt-2 text-sm text-steel-600">Elegí un candidato para comparar.</p>}</div>
         </div>
         {!!currentLinks.length && <div className="rounded border p-3 text-sm"><b>Vínculo actual</b>{currentLinks.map(i => <p key={i.id}>{i.supplier_code} · {i.supplier_description}<br/>Presentaciones: {active.filter(p => i.matched_product_id === p.id || i.matched_presentations?.some(c => c.product_id === p.id)).map(p => p.code).join(", ")}</p>)}{replacing && <p className="mt-2 font-semibold">Nuevo vínculo: {candidate!.supplier_code}. Presentaciones afectadas: {active.map(p => p.code).join(", ")}. Podés deshacer desde la barra superior.</p>}</div>}
-        {check && <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Atributo</th><th>Mi artículo</th><th>Proveedor</th></tr></thead><tbody>
+        {check && (check.own.type || check.supplier.type || check.differences.length > 0) && <div className="overflow-auto"><table className="w-full text-left text-sm"><thead><tr><th>Atributo</th><th>Mi artículo</th><th>Proveedor</th></tr></thead><tbody>
           {([["type", "Tipo"], ["head", "Cabeza"], ["gauge", "Calibre Parker (Nº)"], ["diameter", "Diámetro (mm)"], ["length", "Largo (mm)"], ["finish", "Acabado"], ["material", "Material"], ["thread", "Rosca"]] as const).map(([key, label]) => <tr key={key} className={"border-t " + (check.differences.some(d => d.startsWith(label.split(" ")[0] + ":")) ? "bg-danger-50 font-semibold text-danger-500" : "")}><td className="p-2">{label}</td><td className="p-2">{check.own[key] ?? "Sin informar"}</td><td className="p-2">{check.supplier[key] ?? "Sin informar"}{key === "diameter" && check.supplier.diameterInferred ? " (estimado por calibre)" : ""}</td></tr>)}
         </tbody></table>{!!check.missing.length && <p className="mt-2 text-sm text-amber-600">Falta verificar: {check.missing.join(", ")}. Revisá las descripciones originales.</p>}</div>}
         <label className="block text-sm">Buscar en la lista del proveedor<input ref={searchRef} aria-label="Buscar proveedor por código o descripción" className="mt-1 w-full rounded border p-2" value={query} onChange={e => { setProgress(p => ({ ...p, queries: { ...p.queries, [activeId]: e.target.value } })); setLimit(20); }}/></label>
         <div className="max-h-64 space-y-2 overflow-auto">{candidates.slice(0, limit).map(({ item, check: c }) => <div key={item.id} className="rounded border p-2 text-sm"><b>{item.supplier_code}</b> · {item.supplier_description}<p className="mt-1 font-semibold">{c.supplier.measures || "Medidas sin interpretar"}{c.supplier.head ? " · " + c.supplier.head : ""}</p>
           {!!c.differences.length && <p className="text-danger-500">{c.differences.join(" · ")}</p>}
-          {!!c.missing.length && <p className="text-xs text-amber-600">Falta: {c.missing.join(", ")}</p>}
+          {!!c.missing.length && (c.own.type || c.supplier.type) && <p className="text-xs text-amber-600">Falta: {c.missing.join(", ")}</p>}
           {active.map(p => { const conversion = item.matched_presentations?.find(c => c.product_id === p.id); return <PresentationPriceComparison key={p.id} compact product={p} item={item} supplierQuantity={conversion?.supplier_quantity ?? item.price_basis?.quoted_quantity} ownQuantity={conversion?.own_quantity ?? ownPresentationQuantity(p) ?? undefined}/>; })}
           <button disabled={busy} className="mt-2 rounded border px-3 py-1 font-semibold text-teal-600" onClick={() => choose(item)}>Identificar artículo: {item.supplier_code}</button>
         </div>)}</div>
         {candidates.length > limit && <button className="text-sm underline" onClick={() => setLimit(n => n + 20)}>Ver 20 candidatos más</button>}
         {candidate && <form className="space-y-3 rounded border border-teal-500 p-3" onSubmit={e => { e.preventDefault(); return save(); }}>
-          <h3 className="font-semibold">Confirmar cantidades de la pieza</h3>
+          <h3 className="font-semibold">{confirmed ? "Cantidades resueltas" : "Confirmar cantidades de la pieza"}</h3>
+          {!confirmed && active.map(p => <p key={p.id} className="text-sm text-amber-600">{missingQuantityReason(candidate, p)}</p>)}
           {candidate.matched_presentations?.filter(c => c.basis_conflict).map(c => <p key={c.product_id} role="alert" className="rounded bg-amber-50 p-2 text-sm">Base del Excel: {c.basis_conflict!.imported} unidades. Base del diccionario: {c.basis_conflict!.learned} unidades. Elegí la cantidad correcta antes de confirmar.</p>)}
           <p className="text-xs">Embalaje informado: {candidate.price_basis?.packaging_quantity ?? "sin informar"}. No determina la base del precio.</p>
           <label className="block text-sm">Unidades que cubre el precio del proveedor<input aria-label="Base del precio proveedor" type="number" min="0" step="any" disabled={busy} className="ml-2 w-28 rounded border p-2" value={supplierQuantity} onChange={e => { setSupplierQuantity(e.target.value); setConfirmed(false); }}/></label>
@@ -107,11 +136,10 @@ export default function CatalogIdentificationReview({ session, products, items, 
             </label>;
           })}
           {!!check?.differences.length && <div className="rounded bg-amber-50 p-3 text-sm"><p className="font-semibold">Diferencias: {check.differences.join(" · ")}</p><label><input type="checkbox" checked={exception} onChange={e => setException(e.target.checked)}/> Usar excepción manual para estas diferencias</label>{exception && <label className="mt-2 block">Motivo de la excepción (opcional)<input aria-label="Motivo de excepción manual" className="mt-1 w-full border p-2" value={reason} onChange={e => setReason(e.target.value)}/></label>}</div>}
-          <button type="button" disabled={busy || !quantitiesValid} className="rounded border px-3 py-2 text-sm disabled:opacity-40" onClick={() => setConfirmed(true)}>{confirmed ? "Cantidades confirmadas ✓" : "Confirmar cantidades"}</button>
+          {!confirmed && <button type="button" disabled={busy || !quantitiesValid} className="rounded border px-3 py-2 text-sm disabled:opacity-40" onClick={() => setConfirmed(true)}>Confirmar cantidades</button>}
           <button type="submit" disabled={busy || !confirmed || !quantitiesValid || !!check?.differences.length && !exception} className="ml-2 rounded bg-teal-500 px-3 py-2 font-semibold text-white disabled:opacity-40">{busy ? "Guardando…" : replacing ? "Reemplazar vínculo y seguir" : "Guardar vínculo y seguir"}</button>
           <p className="text-xs text-steel-600">Guardar deja los precios pendientes. La aprobación se hace desde resultados.</p>
         </form>}
-        {error && <p role="alert" className="text-danger-500">{error}</p>}
         <button disabled={busy} onClick={() => next(true)} className="text-sm underline">Dejar para después y seguir</button>
       </section> : <section className="panel p-5"><p>No quedan piezas en este filtro.</p><button className="mt-2 underline" onClick={() => setProgress(p => ({ ...p, filter: "deferred" }))}>Retomar las que dejé para después</button></section>}
     </div>

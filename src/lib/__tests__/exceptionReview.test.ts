@@ -9,6 +9,7 @@ import { runMatchingForPriceList } from "../runMatching";
 import { resolveClearCases } from "../recalculateDictionary";
 import { automaticPresentationDecision } from "../automaticQuantities";
 import { presentationQuantity } from "../presentationQuantity";
+import { savePresentations } from "../savePresentations";
 import { decidePriceChanges } from "../reviewActions";
 import { resultStatus } from "../resultFilters";
 import { presentationReviewReason } from "../presentationReview";
@@ -17,6 +18,8 @@ import { exportAllResults, type ExportRow } from "../exportResults";
 import type { PriceListItem, Product } from "@/types/database";
 interface Scenario { own: string; incoming: string; ownUnit?: string; supplierUnit?: string; ownCode?: string; supplierCode?: string; base?: string; packaging?: string; price: number; previous: number; expected: number; quantities: [number, number]; mode?: "unit" | "quoted"; unitPrice?: boolean }
 const cases: [string, Scenario][] = [
+  ["L6962: juego 6P frente a juego de 6", { own: "JUEGO DESTOR.AISLADO 6P LUSQTOFF", incoming: "(6)JUEGO DE 6 DESTORNILLADORES A", ownCode: "L6962", supplierCode: "L6962", price: 15, previous: 15, expected: 15, quantities: [6, 6] }],
+  ["juego 10PCS frente a juego de 10", { own: "JUEGO HERRAMIENTAS 10PCS", incoming: "JUEGO DE 10 HERRAMIENTAS", price: 120, previous: 100, expected: 120, quantities: [10, 10] }],
   ["unidad → unidad", { own: "ARTICULO XU", incoming: "ARTICULO XU", price: 120, previous: 100, expected: 120, quantities: [1, 1] }],
   ["x100 → x100", { own: "TUERCA X100", incoming: "TUERCA X100", price: 1200, previous: 1100, expected: 1200, quantities: [100, 100] }],
   ["juego de 10 → juego de 10", { own: "JUEGO DE 10 PUNTAS", incoming: "JUEGO DE 10 PUNTAS", ownUnit: "juego", supplierUnit: "juego", price: 1200, previous: 1100, expected: 1200, quantities: [10, 10] }],
@@ -54,12 +57,13 @@ describe.each(["Proveedor A", "Proveedor B"])("revisión por excepción: %s", su
     let r = await current(f.listId, sessionId, f.own);
     expect(r.item.matched_presentations?.[0]).toMatchObject({ supplier_quantity: example.quantities[0], own_quantity: example.quantities[1] });
     expect(r.change).toMatchObject({ new_price: example.expected, status: "pending" });
-    expect(resultStatus(r)).toBe(example.previous === example.expected ? "unchanged" : "pending");
+    const differentQuantity = example.quantities[0] !== example.quantities[1];
+    expect(resultStatus(r)).toBe(differentQuantity ? "presentations" : example.previous === example.expected ? "unchanged" : "pending");
     expect(r.item.price_source).toBe("normal"); // Empty offer still falls back to net price.
     const db = await getDB();
     await db.put("priceListItems", { ...r.item, matched_presentations: undefined, ...(example.supplierCode === "ET-SKU" ? { match_state: "presentation_diff" as const } : {}), quantity_review: { [f.own.id]: "Confirmación exigida por una versión anterior." } });
     const summary = await resolveClearCases(sessionId);
-    expect(summary).toMatchObject({ resolved: 1, requiresReview: 0 });
+    expect(summary).toMatchObject({ resolved: differentQuantity ? 0 : 1, requiresReview: differentQuantity ? 1 : 0 });
     r = await current(f.listId, sessionId, f.own);
     expect(r.change!.new_price).toBe(example.expected);
     expect(r.item.matched_presentations?.[0]).toMatchObject({ supplier_quantity: example.quantities[0], own_quantity: example.quantities[1] });
@@ -122,7 +126,10 @@ describe("decisiones y estado compartido hasta exportar", () => {
   });
   it("importar → identificar → convertir → aprobar → Excel usa el mismo precio y estado", async () => {
     const f = await imported(cases.find(([, example]) => example.base === "UN.01000" && example.mode === "quoted")![1], "Genérico"); const id = await runMatchingForPriceList(f.listId, f.supplier.id);
-    let r = await current(f.listId, id, f.own); expect(resultStatus(r)).toBe("pending");
+    let r = await current(f.listId, id, f.own); expect(resultStatus(r)).toBe("presentations");
+    await savePresentations((await comparisonSessionsRepo.get(id))!, r.item, r.item.matched_presentations!);
+    r = await current(f.listId, id, f.own);
+    expect(resultStatus(r)).toBe("pending");
     await decidePriceChanges([r.change!.id], "approved"); r = await current(f.listId, id, f.own); expect(resultStatus(r)).toBe("approved");
     let blob: Blob | null = null;
     vi.stubGlobal("document", { createElement: () => ({ click() {}, href: "", download: "" }) });
@@ -157,5 +164,18 @@ describe("interpretación de cantidades sin confundir medidas ni embalajes", () 
   it("no borra dudas de identidad para resolver una cantidad", () => {
     expect(automaticPresentationDecision({ ...item, match_state: "review" }, p).conversion).toBeNull();
     expect(automaticPresentationDecision({ ...item, match_state: "presentation_diff", match_level: "code_family" }, p).conversion).toBeNull();
+  });
+});
+
+describe("herramientas y juegos no son tornillos", () => {
+  it.each(["DESTORNILLADOR", "JUEGO DE 6 DESTORNILLADORES A"])("%s no activa las medidas de bulonería", async description => {
+    const { pieceAttributes } = await import("../pieceIdentity");
+    expect(pieceAttributes(description).type).toBeUndefined();
+    expect(pieceAttributes("TORNILLO CABEZA REDONDA").type).toBe("Tornillo");
+  });
+  it("6P se interpreta como cantidad sin confundir potencia, pulgadas ni medidas", () => {
+    expect(presentationQuantity("JUEGO DESTOR.AISLADO 6P LUSQTOFF", "").quantity).toBe(6);
+    expect(presentationQuantity("JUEGO 6P X100", "").reason).toContain("contradictorias");
+    expect(presentationQuantity("EQUIPO 6PULG 1000W", "").quantity).toBeNull();
   });
 });

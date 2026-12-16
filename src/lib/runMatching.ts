@@ -156,7 +156,7 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
     try { learned = discontinued ? undefined : lookupConversions(original); }
     catch (error) { dictionaryError = error instanceof Error ? error.message : "Diccionario inválido"; }
     let conversions = learned?.length ? learned : undefined;
-    const item: PriceListItem = { ...original, parsed_price: parsedPrice, parse_error: parseError,
+    const item: PriceListItem = { ...original, review_policy: "exceptions_30", parsed_price: parsedPrice, parse_error: parseError,
       ...(selected ? { raw_price: String(selected.raw ?? ""), price_source: selected.source, source_price_column: selected.column } : {}),
       supplier_currency: original.supplier_currency === undefined ? supplier?.default_currency : original.supplier_currency,
       comparison_error: dictionaryError, matched_presentations: undefined, quantity_review: undefined,

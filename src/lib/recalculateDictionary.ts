@@ -48,7 +48,7 @@ export async function resolveClearCases(sessionId: string): Promise<ClearCasesSu
       const targetIds = new Set([...learned.map(c => c.product_id), ...existing.map(c => c.product_id), ...(original.matched_product_id ? [original.matched_product_id] : [])]);
       const quantityReview = { ...original.quantity_review };
       const resolved: PresentationConversion[] = [];
-      const item = { ...original, presentation_limits: original.presentation_limits ?? supplierPresentationLimits(supplier) };
+      const item: PriceListItem = { ...original, review_policy: "exceptions_30", presentation_limits: original.presentation_limits ?? supplierPresentationLimits(supplier) };
       for (const id of targetIds) {
         const current = existing.find(c => c.product_id === id), product = products.get(id);
         if (protectedIds.has(id) || current?.source === "confirmed") { if (current) resolved.push(current); continue; }

@@ -7,7 +7,7 @@ export interface QuantityReading {
   reason?: string;
   dimension?: string;
 }
-const units = "(?:U|UN|UNI|UNID|UND|UNIDAD(?:ES)?|PZAS?|PZS?|PIEZAS?|PCS?)";
+const units = "(?:U|UN|UNI|UNID|UND|UNIDAD(?:ES)?|P|PZAS?|PZS?|PIEZAS?|PCS?)";
 const packagingWord = /\b(?:CAJA|BOLSA|BULTO|EMBALAJE|CANT(?:IDAD)?\.?|ENVASE)\b/i;
 const containerWord = /\b(?:PACK|JUEGO|JGO\.?|SET|KIT|LOTE|BLISTER|SURTIDO)\b/i;
 function count(value: string): number | null {
