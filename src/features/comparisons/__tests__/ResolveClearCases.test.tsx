@@ -150,7 +150,7 @@ describe("Pronor: resolver cantidades claras", () => {
     const generic = { ...riveter, description: "ARTICULO", unit: "" };
     const knownBase = { ...riveterRow, supplier_description: "ARTICULO", price_basis: { ...riveterRow.price_basis!, quantity_source: "column" as const, original_base: "UN.01000", quoted_quantity: 1000 } };
     expect(missingQuantityReason(knownBase, generic)).toBe("El precio proveedor cubre 1000 unidad(es); falta confirmar cuántas unidades incluye tu presentación.");
-    expect(missingQuantityReason({ ...riveterRow, supplier_description: "ARTICULO" }, { ...generic, unit: "x100" })).toBe("Falta confirmar cuántas unidades cubre el precio del proveedor; tu presentación es x100.");
+    expect(missingQuantityReason({ ...riveterRow, parsed_price: 14001, supplier_description: "ARTICULO" }, { ...generic, unit: "x100" })).toBe("Falta confirmar cuántas unidades cubre el precio del proveedor; tu presentación es x100.");
   });
   it("mantiene la revisión de cantidades cuando el precio del mismo código supera el rango aceptado", () => {
     expect(automaticUnitConversion(riveterRow, riveter)?.supplier_quantity).toBe(1);
