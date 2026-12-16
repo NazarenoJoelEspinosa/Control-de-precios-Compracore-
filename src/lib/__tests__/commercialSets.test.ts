@@ -74,7 +74,7 @@ describe("juegos completos y su contenido", () => {
     expect(resultStatus(await f.current())).toBe("presentations");
     expect((await f.current()).item.quantity_review?.own).toContain("Contenido distinto");
     const r = await f.current();
-    expect(automaticPresentationDecision({ ...r.item, supplier_description: "HERRAMIENTA POR UNIDAD" }, product).reason).toContain("juego completo o a piezas sueltas");
+    expect(automaticPresentationDecision({ ...r.item, parsed_price: 140, supplier_description: "HERRAMIENTA POR UNIDAD" }, product).reason).toContain("juego completo o a piezas sueltas");
   });
   it("conserva la revisión de precios después de convertir", async () => {
     const f = await fixture(100); const r = await f.current();

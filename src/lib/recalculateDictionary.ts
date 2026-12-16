@@ -66,11 +66,12 @@ export async function resolveClearCases(sessionId: string): Promise<ClearCasesSu
         if (otherOwner) { quantityReview[id] = "Este artículo tiene otro vínculo activo; elegí qué fila del proveedor corresponde."; if (current) resolved.push(current); continue; }
         if (dictionaryError) { quantityReview[id] = dictionaryError; if (current) resolved.push(current); continue; }
         const memory = learned.find(c => c.product_id === id);
-        const conversion = memory ?? (current && !["automatic_unit", "automatic_quantity"].includes(current.source ?? "") ? current : automaticPresentationConversion(item, product));
+        const comparisonProduct = { ...product, current_price: ownChanges.find(c => c.product_id === id)?.old_price ?? product.current_price };
+        const conversion = memory ?? (current && !["automatic_unit", "automatic_quantity", "automatic_code_price"].includes(current.source ?? "") ? current : automaticPresentationConversion(item, comparisonProduct));
         if (conversion) {
           resolved.push(conversion); delete quantityReview[id];
           const group = owners.get(id) ?? new Set<string>(); group.add(item.id); owners.set(id, group);
-        } else quantityReview[id] = missingQuantityReason(item, product);
+        } else quantityReview[id] = missingQuantityReason(item, comparisonProduct);
       }
       if (!targetIds.size) continue;
       // Retain an older decided result even when its conversion predates snapshots.

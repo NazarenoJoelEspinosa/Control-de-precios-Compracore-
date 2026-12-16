@@ -92,7 +92,7 @@ describe("decisiones y estado compartido hasta exportar", () => {
     ["falta cantidad propia", "ARTICULO", "ARTICULO X100", "incluye tu presentación"],
     ["cantidades propias contradictorias", "ARTICULO X100", "ARTICULO", "contradictorias"],
   ])("%s: queda fuera de listos y de aprobar", async (name, own, incoming, reason) => {
-    const f = await imported({ own, incoming, ownUnit: name.includes("contradictorias") ? "U" : "", price: 120, previous: 100, expected: 0, quantities: [0, 0] }, "Genérico");
+    const f = await imported({ own, incoming, ownUnit: name.includes("contradictorias") ? "U" : "", price: 200, previous: 100, expected: 0, quantities: [0, 0] }, "Genérico");
     const id = await runMatchingForPriceList(f.listId, f.supplier.id); const r = await current(f.listId, id, f.own);
     expect(resultStatus(r)).toBe("presentations"); expect(presentationReviewReason(r.item, f.own, r.change)).toContain(reason);
     expect((await resolveClearCases(id)).requiresReview).toBe(1);

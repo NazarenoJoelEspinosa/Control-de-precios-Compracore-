@@ -57,7 +57,7 @@ describe("retomar vínculos conocidos", () => {
     expect(await priceChangesRepo.listBySession(f.session.id)).toEqual(changes);
   });
   it("si falta una cantidad abre el vínculo pero deja el dato vacío y el motivo visible", async () => {
-    const f = await fixture("ARTICULO X100", "ARTICULO"); await mount(f.session, f.product, f.item);
+    const f = await fixture("ARTICULO X100", "ARTICULO"); await mount(f.session, f.product, { ...f.item, parsed_price: 30, raw_price: "30" });
     expect(number("Base del precio proveedor").props.value).toBe("");
     expect(number("Cantidad propia L6962").props.value).toBe("100");
     expect(button("Guardar vínculo y seguir").props.disabled).toBe(true);
