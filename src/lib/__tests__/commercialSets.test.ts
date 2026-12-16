@@ -27,6 +27,12 @@ describe("juegos completos y su contenido", () => {
   it.each(["SET HERRAMIENTAS 245PZ", "MALETIN CON 245 HERRAMIENTAS", "JUEGO DE 245 PIEZAS", "KIT 245PCS", "ESTUCHE CON 245 PIEZAS"])("%s es un juego de 245 piezas, no 245 unidades vendidas", description => {
     expect(presentationQuantity(description, "")).toMatchObject({ quantity: 1, contents: 245, commercialSet: true });
   });
+  it("un juego identificado sigue siendo un juego aunque el contenido no se detalle", async () => {
+    const f = await fixture(70, false, "MALETIN DE HERRAMIENTAS"); const r = await f.current();
+    expect(r.item.matched_presentations?.[0]).toMatchObject({ supplier_quantity: 1, own_quantity: 1 });
+    expect(resultStatus(r)).toBe("unchanged");
+    expect(presentationQuantity("KIT CARGADOR Y BATERIA", "")).toMatchObject({ quantity: 1, commercialSet: true });
+  });
   it("también interpreta el contenido en la unidad y separa un lote de juegos", () => {
     expect(presentationQuantity("PUNTAS", "Juego de 10")).toMatchObject({ quantity: 1, contents: 10 });
     expect(presentationQuantity("JUEGO 6P X100", "")).toMatchObject({ quantity: 100, contents: 6 });
@@ -79,6 +85,10 @@ describe("juegos completos y su contenido", () => {
     const f = await fixture(); const r = await f.current();
     const item = { ...r.item, price_basis: { ...r.item.price_basis!, quantity_source: "column" as const, quoted_quantity: 10, original_base: "10" } };
     expect(automaticPresentationDecision(item, product).conversion).toMatchObject({ supplier_quantity: 10, own_quantity: 1 });
+  });
+  it("un juego no oculta una base de precio desconocida", async () => {
+    const f = await fixture(); const r = await f.current();
+    expect(automaticPresentationDecision({ ...r.item, price_basis: { ...r.item.price_basis!, quantity_source: "unknown", original_base: "BULTO" } }, product).reason).toContain("cuántos juegos cubre el precio");
   });
   it("una identidad ambigua sigue pendiente aunque ambos juegos y precios coincidan", async () => {
     const f = await fixture(); const r = await f.current();

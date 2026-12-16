@@ -19,6 +19,16 @@ async function mount(value = item) { await act(async () => { renderer = create(<
 beforeEach(() => { vi.clearAllMocks(); resolved = vi.fn(); busy = vi.fn(); vi.mocked(productsRepo.listBySupplier).mockResolvedValue([product, { ...product, id: "p10", code: "PACK10", description: "Abrazadera x10", unit: "x10" }]); vi.mocked(equivalencesRepo.listForSupplier).mockResolvedValue([]); vi.mocked(savePresentations).mockResolvedValue(undefined); });
 afterEach(() => { act(() => renderer?.unmount()); });
 describe("enseñar presentaciones", () => {
+  it.each([1, 10])("un juego completo no hereda la base proveedor %s aunque las descripciones coincidan", async base => {
+    const p = { ...product, code: "LQCM245-8", description: "SET HERRAMIENTAS 245PZ", unit: "", current_price: 70, currency: "USD" as const };
+    vi.mocked(productsRepo.listBySupplier).mockResolvedValue([p]);
+    await mount({ ...item, supplier_description: p.description, supplier_unit: "", parsed_price: base * 70, price_basis: { mode: "quoted", quantity_source: "column", quoted_quantity: base, original_base: String(base), original_amount: base * 70, unit_price: 70, packaging_quantity: null } });
+    expect(field("Cantidad proveedor LQCM245-8").props.value).toBe(String(base));
+    expect(field("Cantidad propia LQCM245-8").props.value).toBe("1");
+    await act(async () => { await saveButton().props.onClick(); });
+    expect(vi.mocked(savePresentations).mock.calls[0][2]).toEqual([{ product_id: "p", supplier_quantity: base, own_quantity: 1 }]);
+  });
+
   it("precarga el artículo identificado y las cantidades del texto, mostrando el cambio real", async () => {
     await mount(); expect(field("Cantidad proveedor EMHU2E02").props.value).toBe("50"); expect(field("Cantidad propia EMHU2E02").props.value).toBe("1");
     expect(text()).toContain("212,59"); expect(text()).toContain("0,01");

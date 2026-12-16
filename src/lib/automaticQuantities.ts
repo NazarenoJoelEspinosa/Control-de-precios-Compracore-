@@ -8,7 +8,8 @@ export function automaticPresentationDecision(item: PriceListItem, product: Prod
   if (item.match_state === "presentation_diff" && !["exact_code", "normalized_code", "equivalence", "code_prefix"].includes(item.match_level ?? "")) return { conversion: null, reason: "Falta confirmar el vínculo del artículo; una presentación parecida no confirma su identidad." };
   const own = ownQuantity(product), base = explicitPriceBase(item);
   const describedSupplier = supplierPresentationQuantity(item);
-  if (own.commercialSet && describedSupplier.commercialSet && own.contents !== describedSupplier.contents) {
+  if (base === null && item.price_basis?.original_base?.trim() && describedSupplier.commercialSet) return { conversion: null, reason: `Base «${item.price_basis.original_base}» sin interpretar; confirmá cuántos juegos cubre el precio del proveedor.` };
+  if (own.commercialSet && describedSupplier.commercialSet && own.contents !== undefined && describedSupplier.contents !== undefined && own.contents !== describedSupplier.contents) {
     return { conversion: null, reason: `Contenido distinto: mi juego tiene ${own.contents} piezas y el proveedor ${describedSupplier.contents}. Confirmá qué juego corresponde; el contenido no se convierte como unidades sueltas.` };
   }
   if (!!own.commercialSet !== !!describedSupplier.commercialSet) {

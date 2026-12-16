@@ -47,9 +47,9 @@ export function commercialSetReading(description: string, unit: string) {
     .replace(/\b(\d+)\s*(?:P|PZAS?|PZS?|PIEZAS?|PCS?|HERRAMIENTAS?)\b/gi, (_all, raw: string) => { contents.push(Number(raw)); return ""; });
   text = strip(text); label = strip(label).replace(/\b(JUEGO|JGO\.?|SET|KIT|MALETIN|ESTUCHE)\s+(?:DE|CON)\s*$/, "$1");
   const unique = [...new Set(contents)];
-  if (!unique.length) return { description: text, unit: label };
+  if (!unique.length) return { description: text, unit: label, commercialSet: true };
   if (unique.length > 1 || unique.some(n => !(n > 0))) return { description: text, unit: label, reason: "Contenido del juego contradictorio o inválido; confirmá cuántas piezas incluye." };
-  return { description: text, unit: label, contents: unique[0] };
+  return { description: text, unit: label, commercialSet: true, contents: unique[0] };
 }
 
 /** Read quantity declarations, never dimensions or supplier packaging as a price base. */
@@ -57,7 +57,7 @@ export function presentationQuantity(description: string, unit: string, code = "
   const set = commercialSetReading(description, unit);
   if (set.reason) return { quantity: null, indicated: true, reason: set.reason };
   const text = set.description, label = set.unit;
-  const metadata = set.contents === undefined ? {} : { commercialSet: true, contents: set.contents };
+  const metadata = set.commercialSet ? { commercialSet: true, contents: set.contents } : {};
   const quantities: number[] = [];
   let indicated = false, unknownUnit = false;
   if (label) {
@@ -71,7 +71,7 @@ export function presentationQuantity(description: string, unit: string, code = "
     } else {
       const declared = textQuantities(label);
       if (declared.length) quantities.push(...declared);
-      else if (!/^(?:JUEGO|JGO\.?|SET|KIT|PACK|CAJA|BOLSA|BULTO)$/.test(label)) unknownUnit = true;
+      else if (!/^(?:JUEGO|JGO\.?|SET|KIT|MALETIN|ESTUCHE|PACK|CAJA|BOLSA|BULTO)$/.test(label)) unknownUnit = true;
     }
   }
   const packaging = packagingWord.test(text);
@@ -91,7 +91,7 @@ export function presentationQuantity(description: string, unit: string, code = "
   if (distinct.length > 1) return { quantity: null, indicated: true, reason: `Cantidades contradictorias: ${distinct.map(n => "x" + n).join(" / ")}.` };
   if (unknownUnit) return { quantity: null, indicated: true, reason: `Unidad «${unit}» sin interpretar.` };
   if (distinct.length === 1) return { quantity: distinct[0], indicated: true, ...metadata };
-  if (set.contents !== undefined) return { quantity: 1, indicated: true, ...metadata };
+  if (set.commercialSet) return { quantity: 1, indicated: true, ...metadata };
   indicated ||= packaging || containerWord.test(text) || /\b(?:CANTIDAD|UNIDADES|UNID|PIEZAS|DOCENAS?|PARES?)\b/.test(text);
   return { quantity: null, indicated, ...(indicated ? { reason: "Presentación indicada sin una cantidad inequívoca." } : {}) };
 }
