@@ -9,6 +9,7 @@ import { runMatchingForPriceList } from "../runMatching";
 import { resolveClearCases } from "../recalculateDictionary";
 import { automaticPresentationDecision } from "../automaticQuantities";
 import { presentationQuantity } from "../presentationQuantity";
+import { savePresentations } from "../savePresentations";
 import { decidePriceChanges } from "../reviewActions";
 import { resultStatus } from "../resultFilters";
 import { presentationReviewReason } from "../presentationReview";
@@ -56,12 +57,13 @@ describe.each(["Proveedor A", "Proveedor B"])("revisión por excepción: %s", su
     let r = await current(f.listId, sessionId, f.own);
     expect(r.item.matched_presentations?.[0]).toMatchObject({ supplier_quantity: example.quantities[0], own_quantity: example.quantities[1] });
     expect(r.change).toMatchObject({ new_price: example.expected, status: "pending" });
-    expect(resultStatus(r)).toBe(example.previous === example.expected ? "unchanged" : "pending");
+    const differentQuantity = example.quantities[0] !== example.quantities[1];
+    expect(resultStatus(r)).toBe(differentQuantity ? "presentations" : example.previous === example.expected ? "unchanged" : "pending");
     expect(r.item.price_source).toBe("normal"); // Empty offer still falls back to net price.
     const db = await getDB();
     await db.put("priceListItems", { ...r.item, matched_presentations: undefined, ...(example.supplierCode === "ET-SKU" ? { match_state: "presentation_diff" as const } : {}), quantity_review: { [f.own.id]: "Confirmación exigida por una versión anterior." } });
     const summary = await resolveClearCases(sessionId);
-    expect(summary).toMatchObject({ resolved: 1, requiresReview: 0 });
+    expect(summary).toMatchObject({ resolved: differentQuantity ? 0 : 1, requiresReview: differentQuantity ? 1 : 0 });
     r = await current(f.listId, sessionId, f.own);
     expect(r.change!.new_price).toBe(example.expected);
     expect(r.item.matched_presentations?.[0]).toMatchObject({ supplier_quantity: example.quantities[0], own_quantity: example.quantities[1] });
@@ -124,7 +126,10 @@ describe("decisiones y estado compartido hasta exportar", () => {
   });
   it("importar → identificar → convertir → aprobar → Excel usa el mismo precio y estado", async () => {
     const f = await imported(cases.find(([, example]) => example.base === "UN.01000" && example.mode === "quoted")![1], "Genérico"); const id = await runMatchingForPriceList(f.listId, f.supplier.id);
-    let r = await current(f.listId, id, f.own); expect(resultStatus(r)).toBe("pending");
+    let r = await current(f.listId, id, f.own); expect(resultStatus(r)).toBe("presentations");
+    await savePresentations((await comparisonSessionsRepo.get(id))!, r.item, r.item.matched_presentations!);
+    r = await current(f.listId, id, f.own);
+    expect(resultStatus(r)).toBe("pending");
     await decidePriceChanges([r.change!.id], "approved"); r = await current(f.listId, id, f.own); expect(resultStatus(r)).toBe("approved");
     let blob: Blob | null = null;
     vi.stubGlobal("document", { createElement: () => ({ click() {}, href: "", download: "" }) });

@@ -115,6 +115,8 @@ export interface PresentationConversion {
 }
 
 export interface PriceListItem {
+  /** Review rule captured for this comparison; old backups retain their behavior. */
+  review_policy?: "exceptions_30";
   discount?: string | null;
   discount_mode?: DiscountMode;
   discount_applied?: boolean;
