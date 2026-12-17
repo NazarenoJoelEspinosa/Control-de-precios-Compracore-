@@ -27,7 +27,7 @@ export async function resolveClearCases(sessionId: string): Promise<ClearCasesSu
     if (!supplier?.active || supplier.deleted_at) throw Error("El proveedor ya no está activo.");
     const items = await tx.objectStore("priceListItems").index("byPriceList").getAll(session.price_list_id);
     const changes = await tx.objectStore("priceChanges").index("bySession").getAll(sessionId);
-    const catalog = (await tx.objectStore("products").index("bySupplier").getAll(session.supplier_id)).filter(p => p.active);
+    const catalog = (await tx.objectStore("products").index("bySupplier").getAll(session.supplier_id)).filter(p => p.active && !p.supplier_discontinued);
     const products = new Map(catalog.map(p => [p.id, p]));
     const before = statuses(items, changes, products);
     const equivalences = await tx.objectStore("equivalences").index("bySupplier").getAll(session.supplier_id);

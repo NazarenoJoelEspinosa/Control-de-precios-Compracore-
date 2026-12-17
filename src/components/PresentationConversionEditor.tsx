@@ -34,7 +34,7 @@ export default function PresentationConversionEditor({ session, item, onResolved
     Promise.all([productsRepo.listBySupplier(session.supplier_id), equivalencesRepo.listForSupplier(session.supplier_id)])
       .then(([products, equivalences]) => {
         if (cancelled) return;
-        const active = products.filter(p => p.active);
+        const active = products.filter(p => p.active && !p.supplier_discontinued);
         const conversions = item.matched_presentations ?? learnedPresentations(equivalences, new Set(active.map(p => p.id))).get(item.supplier_code) ?? [];
         setCatalog(active);
         const matched = active.find(p => p.id === item.matched_product_id);

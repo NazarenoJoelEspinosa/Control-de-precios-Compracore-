@@ -36,7 +36,7 @@ export async function savePieceLinks(session: ComparisonSession, requests: LinkR
     const rules = [...(supplier.family_equivalences ?? []).filter(r => r.id !== family?.id), ...(family ? [family] : [])];
     const items = await tx.objectStore("priceListItems").index("byPriceList").getAll(current.price_list_id);
     const catalog = await tx.objectStore("products").index("bySupplier").getAll(current.supplier_id);
-    const products = new Map(catalog.filter(p => p.active).map(p => [p.id, p]));
+    const products = new Map(catalog.filter(p => p.active && !p.supplier_discontinued).map(p => [p.id, p]));
     const byId = new Map(items.map(i => [i.id, i])), selected = new Set(requestedIds);
     const targets = new Map(requests.map(r => [r.itemId, r]));
     if (targets.size !== requests.length) throw Error("Reuní las presentaciones de un código proveedor en una sola ficha.");
