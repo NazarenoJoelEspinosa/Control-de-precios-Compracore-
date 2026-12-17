@@ -140,7 +140,7 @@ export default function ResultsPage() {
 
     // La tarea de identidad se calcula desde cada artículo propio pendiente.
     // Una sugerencia aún no confirmada no cuenta como artículo identificado.
-    const catalogProducts = (sessionData.status === "closed" && sessionData.catalog_snapshot ? sessionData.catalog_snapshot : await productsRepo.listBySupplier(sessionData.supplier_id)).filter((p) => p.active);
+    const catalogProducts = (sessionData.status === "closed" && sessionData.catalog_snapshot ? sessionData.catalog_snapshot : await productsRepo.listBySupplier(sessionData.supplier_id)).filter((p) => p.active && !p.supplier_discontinued);
     const matchedProductIds = new Set(items.filter(i => i.match_state === "safe").flatMap((i) => i.matched_presentations?.map(c => c.product_id) ?? [i.matched_product_id]).filter(Boolean) as string[]);
     const gaps = catalogProducts.filter((p) => !matchedProductIds.has(p.id));
     setCatalogGaps(gaps);
@@ -200,7 +200,7 @@ export default function ResultsPage() {
   // encontrados", no acá.
   const pendingReviewCount = new Set(rows.filter((r) => resultStatus(r) === "identification").map(r => r.item.id)).size;
 
-  const identifiedOwnCount = new Set(rows.filter(r => r.item.match_state === "safe" && r.product?.active).map(r => r.product!.id)).size;
+  const identifiedOwnCount = new Set(rows.filter(r => r.item.match_state === "safe" && r.product?.active && !r.product.supplier_discontinued).map(r => r.product!.id)).size;
   const presentationReviewCount = new Set(rows.filter(r => resultStatus(r) === "presentations").map(r => r.item.id)).size;
 
   const pendingPrices = filtered.filter(r => resultStatus(r) === "pending");

@@ -1,3 +1,4 @@
+import SupplierCandidatePrice from "@/components/SupplierCandidatePrice";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GapReason } from "@/lib/gapReasons";
 import clsx from "clsx";
@@ -194,7 +195,7 @@ export default function CatalogGapReview({ session, products, items, onRefresh, 
           </div>
           <div ref={candidateRef} className="max-h-96 min-h-0 flex-1 space-y-2 overflow-y-auto bg-steel-50 p-3 md:max-h-none" aria-busy={busy}>
             {candidates.slice(0, limit).map(({ item, prefixMatch }) => <div key={item.id} className="flex flex-wrap items-center gap-2 rounded border border-steel-200 bg-white p-3">
-              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{prefixMatch && <p className="mb-1 text-xs font-semibold text-teal-600">Mismo código con/sin ET- · verificar presentación</p>}<p className="text-sm font-medium text-ink">{item.supplier_description}</p><p className="mono-num mt-1 text-xs text-steel-600">{item.supplier_code} · {item.parsed_price !== null ? formatPrice(item.parsed_price, item.supplier_currency ?? active.currency) : item.raw_price}</p></div>
+              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">{prefixMatch && <p className="mb-1 text-xs font-semibold text-teal-600">Mismo código con/sin ET- · verificar presentación</p>}<p className="text-sm font-medium text-ink">{item.supplier_description}</p><p className="mono-num mt-1 text-xs text-steel-600">{item.supplier_code}</p><SupplierCandidatePrice item={item}/></div>
               <button disabled={busy} onClick={() => link(item)} className="rounded bg-teal-500 px-3 py-2 text-xs font-semibold text-white hover:bg-teal-600 disabled:opacity-50">{busy ? "Guardando…" : "Vincular y seguir"}</button>
             </div>)}
             {!candidates.length && <p className="p-3 text-sm text-steel-600">{!items.length ? "No quedan artículos del proveedor sin vincular." : "Sin coincidencias. Probá otra palabra o código, o dejalo para después."}</p>}

@@ -72,6 +72,8 @@ export interface SupplierColumnConfig {
 }
 
 export interface Product {
+  /** Unavailable from this supplier, remembered independently of OneSoft catalog activity. */
+  supplier_discontinued?: boolean;
   id: string;
   /** Proveedor "dueño" de este producto — el catálogo es una carpeta por
    * proveedor, nunca compartido entre proveedores. Un mismo código puede

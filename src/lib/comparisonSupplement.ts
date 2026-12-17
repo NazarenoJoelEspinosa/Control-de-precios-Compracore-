@@ -24,7 +24,7 @@ export async function applyComparisonSupplement(session: ComparisonSession, file
     const items = await tx.objectStore("priceListItems").index("byPriceList").getAll(current.price_list_id);
     const changes = await tx.objectStore("priceChanges").index("bySession").getAll(current.id);
     const catalog = await tx.objectStore("products").index("bySupplier").getAll(current.supplier_id);
-    const products = new Map(catalog.filter(p => p.active).map(p => [p.id, p]));
+    const products = new Map(catalog.filter(p => p.active && !p.supplier_discontinued).map(p => [p.id, p]));
     const staged: { old?: PriceListItem; item: PriceListItem }[] = [];
     let added = 0, changed = 0, identical = 0;
     for (const row of accepted) {

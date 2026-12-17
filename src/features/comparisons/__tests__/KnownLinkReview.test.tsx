@@ -69,3 +69,43 @@ describe("retomar vínculos conocidos", () => {
     expect(JSON.stringify(renderer!.toJSON())).toContain("Elegí un candidato");
   });
 });
+
+describe("precio de candidatos y disponibilidad del artículo propio", () => {
+  it("muestra el precio proveedor aun sin identidad ni cantidades confirmadas", async () => {
+    const f = await fixture("ARTICULO X100", "ARTICULO");
+    await mount(f.session, f.product, { ...f.item, match_state: "review", parsed_price: 30, raw_price: "30" });
+    const value = JSON.stringify(renderer!.toJSON());
+    expect(value).toContain("Precio proveedor"); expect(value).toContain("USD 30,00");
+    expect(value).toContain("Confirmá las cantidades para ver el porcentaje");
+    expect(value).not.toContain("19.900");
+  });
+  it("discontinúa mi artículo, lo saca de pendientes y permite reactivarlo desde el filtro", async () => {
+    const f = await fixture();
+    const refresh = vi.fn(async () => {
+      const products = await f.db.getAllFromIndex("products", "bySupplier", f.session.supplier_id);
+      const items = await f.db.getAllFromIndex("priceListItems", "byPriceList", f.session.price_list_id);
+      renderer!.update(<CatalogIdentificationReview session={f.session} products={products} items={items} equivalences={[]} discontinued={[]} onRefresh={refresh} onClose={() => {}}/>);
+    });
+    await mount(f.session, f.product, f.item, refresh);
+    await act(async () => { await button("Discontinuado / no disponible").props.onClick(); });
+    expect((await f.db.get("products", f.product.id))!.supplier_discontinued).toBe(true);
+    expect(JSON.stringify(renderer!.toJSON())).toContain("No quedan piezas en este filtro");
+    await act(async () => { renderer!.root.findByProps({ "aria-label": "Estado de las piezas" }).props.onChange({ target: { value: "discontinued" } }); });
+    expect(button("Reactivar artículo")).toBeDefined();
+    expect(renderer!.root.findByProps({ "aria-label": "Buscar proveedor por código o descripción" }).props.disabled).toBe(true);
+    await act(async () => { await button("Reactivar artículo").props.onClick(); });
+    expect((await f.db.get("products", f.product.id))!.supplier_discontinued).toBe(false);
+    await act(async () => { renderer!.root.findByProps({ "aria-label": "Estado de las piezas" }).props.onChange({ target: { value: "pending" } }); });
+    expect(button("Discontinuado / no disponible")).toBeDefined();
+  });
+  it("si la comparación se cerró en otra pestaña muestra el error sin avanzar ni cambiar disponibilidad", async () => {
+    const f = await fixture(); const refresh = vi.fn().mockResolvedValue(undefined);
+    await mount(f.session, f.product, f.item, refresh);
+    await f.db.put("comparisonSessions", { ...f.session, status: "closed" });
+    await act(async () => { await button("Discontinuado / no disponible").props.onClick(); });
+    expect((await f.db.get("products", f.product.id))!.supplier_discontinued).toBeUndefined();
+    expect(renderer!.root.findByProps({ role: "alert" }).children.join("")).toContain("no está abierta");
+    expect(refresh).not.toHaveBeenCalled();
+    expect(button("Discontinuado / no disponible")).toBeDefined();
+  });
+});

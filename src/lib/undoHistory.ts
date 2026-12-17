@@ -3,8 +3,8 @@ import { getDB, type PriceCoreDB } from "./db";
 import type { UndoAction, UndoPatch, UndoStore } from "@/types/database";
 
 type Tx = IDBPTransaction<PriceCoreDB, StoreNames<PriceCoreDB>[], "readwrite">;
-type Scope = { priceListIds?: string[]; sessionId?: string; supplierId?: string; itemIds?: string[]; supplierCodes?: string[]; relationIds?: string[]; ruleIds?: string[]; includeSupplier?: boolean };
-const stores: UndoStore[] = ["priceLists","suppliers", "priceListItems", "priceChanges", "equivalences", "discontinuedCodes", "comparisonSessions", "presentationRules"];
+type Scope = { productIds?: string[]; priceListIds?: string[]; sessionId?: string; supplierId?: string; itemIds?: string[]; supplierCodes?: string[]; relationIds?: string[]; ruleIds?: string[]; includeSupplier?: boolean };
+const stores: UndoStore[] = ["products", "priceLists","suppliers", "priceListItems", "priceChanges", "equivalences", "discontinuedCodes", "comparisonSessions", "presentationRules"];
 type Snapshot = Map<string, { store: UndoStore; id: string; value: unknown }>;
 function canonical(value: unknown): string {
   return JSON.stringify(value, (_key, v) => v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v);
@@ -13,6 +13,7 @@ function signal(name: string) { if (typeof window !== "undefined" && typeof wind
 async function snapshot(tx: Tx, scope: Scope): Promise<Snapshot> {
   const result: Snapshot = new Map();
   const add = (store: UndoStore, rows: { id: string }[]) => { for (const row of rows) result.set(`${store}:${row.id}`, { store, id: row.id, value: row }); };
+  if (scope.productIds?.length) add("products", (await Promise.all(scope.productIds.map(id => tx.objectStore("products").get(id)))).filter(Boolean) as { id: string }[]);
   const items = new Set(scope.itemIds ?? []), codes = new Set(scope.supplierCodes ?? []);
   if (scope.priceListIds?.length) add("priceLists", (await Promise.all(scope.priceListIds.map(id => tx.objectStore("priceLists").get(id)))).filter(Boolean) as { id: string }[]);
   if (scope.sessionId) {

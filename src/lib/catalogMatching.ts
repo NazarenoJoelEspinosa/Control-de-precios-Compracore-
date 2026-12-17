@@ -51,7 +51,7 @@ export function selectCatalogCandidates(products: Product[], items: PriceListIte
   const memories = new Map<string, Equivalence[]>();
   for (const e of equivalences) { const group = memories.get(e.product_id); if (group) group.push(e); else memories.set(e.product_id, [e]); }
   const productIdsByItem = new Map<string, string[]>(), candidatesByProduct: Record<string, string[]> = {};
-  for (const product of products.filter(p => p.active)) {
+  for (const product of products.filter(p => p.active && !p.supplier_discontinued)) {
     const memory = (memories.get(product.id) ?? []).filter(e => e.supplier_id === product.supplier_id);
     const learned = memory.filter(e => e.decision === "confirmed").flatMap(e => matchingRows(e.supplier_code));
     const rejected = new Set(memory.filter(e => e.decision === "rejected").flatMap(e => matchingRows(e.supplier_code)).map(i => `${product.supplier_id}::${product.code}::${i.id}`));

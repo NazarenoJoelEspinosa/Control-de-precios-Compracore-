@@ -52,7 +52,7 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
   // proveedor (con catálogos grandes, la mayor parte del tiempo de matching
   // se iba en comparar contra productos irrelevantes).
   const supplierProducts = await productsRepo.listBySupplier(supplierId);
-  const activeProducts = supplierProducts.filter((p) => p.active);
+  const activeProducts = supplierProducts.filter((p) => p.active && !p.supplier_discontinued);
   const rawThresholds = await settingsRepo.get();
   const supplier = await suppliersRepo.get(supplierId);
   const thresholds = { safeMin: rawThresholds.safe_min, reviewMin: rawThresholds.review_min };
@@ -217,7 +217,7 @@ export async function runMatchingForPriceList(priceListId: string, supplierId: s
   try {
     const currentSupplier = await tx.objectStore("suppliers").get(supplierId);
     if (!currentSupplier?.active || currentSupplier.deleted_at) throw new Error("El proveedor ya no está activo.");
-    const currentCatalog = (await tx.objectStore("products").index("bySupplier").getAll(supplierId)).filter(p => p.active);
+    const currentCatalog = (await tx.objectStore("products").index("bySupplier").getAll(supplierId)).filter(p => p.active && !p.supplier_discontinued);
     if (JSON.stringify(currentCatalog) !== JSON.stringify(activeProducts)) throw new Error("El catálogo cambió durante el procesamiento. Volvé a iniciar la comparación.");
     await tx.objectStore("comparisonSessions").put(session);
     for (const item of updatedItems) await tx.objectStore("priceListItems").put(item);

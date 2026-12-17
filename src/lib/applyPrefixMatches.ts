@@ -25,7 +25,7 @@ export async function applyPrefixMatches(sessionId: string): Promise<{ linked: n
       tx.objectStore("equivalences").index("bySupplier").getAll(session.supplier_id),
       tx.objectStore("discontinuedCodes").index("bySupplier").getAll(session.supplier_id),
     ]);
-    const active = catalog.filter(p => p.active);
+    const active = catalog.filter(p => p.active && !p.supplier_discontinued);
     const index = buildPrefixCodeIndex(active);
     const fullCodes = new Set(active.map(p => normalizeCodeForMatch(p.code)));
     const matched = new Set(items.flatMap(i => i.matched_presentations?.map(p => p.product_id) ?? [i.matched_product_id]).filter(Boolean));

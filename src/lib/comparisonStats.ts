@@ -17,7 +17,7 @@ export function comparisonStats(items: PriceListItem[], changes: Change[], produ
     const ids = item.matched_presentations?.map(c => c.product_id) ?? [item.matched_product_id];
     for (const id of ids) {
       const product = id ? byId.get(id) : null;
-      if (!product || priceIssue(item, product)) continue;
+      if (!product || product.supplier_discontinued || priceIssue(item, product)) continue;
       const change = byPair.get(`${item.id}::${id}`);
       if (change?.status === "rejected") continue;
       if (change) {
