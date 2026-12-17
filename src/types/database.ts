@@ -242,7 +242,7 @@ export interface MatchingSettings {
   auto_confirm_exact?: boolean;
 }
 
-export type UndoStore = "priceLists" | "suppliers" | "priceListItems" | "priceChanges" | "equivalences" | "discontinuedCodes" | "comparisonSessions" | "presentationRules";
+export type UndoStore = "products" | "priceLists" | "suppliers" | "priceListItems" | "priceChanges" | "equivalences" | "discontinuedCodes" | "comparisonSessions" | "presentationRules";
 export interface UndoPatch { store: UndoStore; id: string; before: unknown | null; after: unknown | null }
 export interface UndoAction { id: string; sequence: number; label: string; session_id?: string; supplier_id?: string; created_at: string; patches: UndoPatch[] }
 
