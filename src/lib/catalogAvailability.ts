@@ -35,7 +35,7 @@ export async function setCatalogDiscontinued(session: ComparisonSession, product
         matched_product_id: primary,
         candidate_product_ids: item.candidate_product_ids?.filter(id => !ids.has(id)),
         quantity_review: Object.fromEntries(Object.entries(item.quantity_review ?? {}).filter(([id]) => !ids.has(id))),
-        ...(hadLink && !primary ? { match_state: "not_found", match_level: "none", match_score: null, review_reason: "Artículo propio marcado discontinuado / no disponible para este proveedor." } : {}),
+        ...(hadLink && !primary ? { match_state: "not_found" as const, match_level: "none" as const, match_score: null, review_reason: "Artículo propio marcado discontinuado / no disponible para este proveedor." } : {}),
       };
       await tx.objectStore("priceListItems").put(updated);
     }

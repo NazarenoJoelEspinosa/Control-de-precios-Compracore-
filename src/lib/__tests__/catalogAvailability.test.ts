@@ -73,6 +73,18 @@ describe("discontinuar mi artículo para este proveedor", () => {
     expect((await f.db.get("products", p.id))!.supplier_discontinued).toBe(true);
     expect((await f.db.get("products", other.id))!.supplier_discontinued).toBeUndefined();
   });
+  it("se puede apartar un artículo aunque no exista ninguna fila del proveedor para vincular", async () => {
+    const db = await getDB();
+    const list = await priceListsRepo.create({ supplier_id: "supplier", file_name: "lista.csv", row_count: 0, status: "mapped", column_mapping: null });
+    const id = await runMatchingForPriceList(list.id, "supplier");
+    const session = (await comparisonSessionsRepo.get(id))!;
+    await setCatalogDiscontinued(session, [p.id], true);
+    expect((await db.get("products", p.id))!.supplier_discontinued).toBe(true);
+    expect(await db.getAllFromIndex("priceListItems", "byPriceList", list.id)).toHaveLength(0);
+    expect(await priceChangesRepo.listBySession(id)).toHaveLength(0);
+    await setCatalogDiscontinued(session, [p.id], false);
+    expect((await db.get("products", p.id))!.supplier_discontinued).toBe(false);
+  });
   it("repetir la acción no duplica memoria ni agrega otra acción de deshacer", async () => {
     const f = await fixture(); await setCatalogDiscontinued(f.session, [p.id], true);
     const first = await latestUndoAction();
